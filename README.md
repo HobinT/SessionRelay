@@ -123,13 +123,13 @@ Agent Host 导入默认就是预演：有冲突（相同会话身份、主键冲
 
 ## 赞赏
 
-如果 SessionRelay 帮你把丢了的对话找了回来，或者省下了你抠数据库、翻备份的一个晚上，请作者喝杯咖啡。
+用它找回过丢了的对话？请作者喝杯咖啡。
 
-<img src="docs/sponsor/wechat-qr.jpg" width="180" alt="微信赞赏码"> <img src="docs/sponsor/alipay-qr.jpg" width="180" alt="支付宝赞赏码">
+<img src="docs/sponsor/wechat-qr.jpg" width="200" alt="微信赞赏码"> <img src="docs/sponsor/alipay-qr.jpg" width="200" alt="支付宝赞赏码">
 
 微信（左）· 支付宝（右）
 
-扫码全凭自愿：不解锁任何功能，也不买插队——Issue 照常按顺序处理，工具照常免费。
+赞助自愿、不构成对价：功能照常免费，Issue 不插队。
 
 ## 许可
 
