@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "SessionRelay DSH 桥接",
+    "description": "让 SessionRelay 通过 DSH 原生的会话持久化与工作区接口导入 DSH 项目会话。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

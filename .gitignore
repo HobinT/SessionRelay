@@ -1,0 +1,24 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Node
+node_modules/
+
+# UI build output
+/dist/
+
+# Tauri generated artifacts
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/icons/*.png.tmp
+
+# Local tooling / screenshots not meant for commits
+**/.DS_Store
+**/Thumbs.db
+*.log
+*.relaypack
+*.relaypack.age
+
+# Locally built portable app folder
+/release/

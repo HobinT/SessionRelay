@@ -1,0 +1,5 @@
+# SessionRelay DSH bridge: watches a local inbox beneath DSH_HOME and restores
+# project sessions through DSH's native session persistence and workspace APIs.
+- insert:
+    - id: sessionrelay-dsh-bridge
+      name: '@sessionrelay/dsh-bridge'

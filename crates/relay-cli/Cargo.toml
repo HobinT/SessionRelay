@@ -1,0 +1,20 @@
+[package]
+name = "relay-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "sessionrelay"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+relay-adapters = { path = "../relay-adapters" }
+relay-agent-host = { path = "../relay-agent-host" }
+relay-core = { path = "../relay-core" }
+relay-engine = { path = "../relay-engine" }
+serde_json.workspace = true
+mimalloc = "0.1"

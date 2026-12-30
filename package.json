@@ -1,0 +1,16 @@
+{
+  "name": "sessionrelay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first agent session portability for Windows, macOS and Linux",
+  "scripts": {
+    "build:ui": "node scripts/build-ui.mjs",
+    "dev": "npm run build:ui && tauri dev",
+    "build": "npm run build:ui && tauri build",
+    "test:ui": "node ui-demo/tests/interaction-smoke.mjs && node ui-demo/tests/layout-smoke.mjs && node ui-demo/tests/native-smoke.mjs",
+    "test:rust": "cargo test --workspace --offline"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

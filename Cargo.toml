@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/relay-core",
+  "crates/relay-ir",
+  "crates/relay-archive",
+  "crates/relay-adapters",
+  "crates/relay-engine",
+  "crates/relay-cli",
+  "crates/relay-agent-host",
+  "src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+
+[workspace.dependencies]
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+hex = "0.4"
+percent-encoding = "2"
+serde = { version = "1", features = ["derive"] }
+rusqlite = { version = "0.37", features = ["bundled", "backup"] }
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+walkdir = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+zstd = "0.13"
+tauri = { version = "2" }
+tauri-build = { version = "2" }

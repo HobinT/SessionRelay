@@ -1,0 +1,30 @@
+{
+  "name": "@sessionrelay/dsh-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Import SessionRelay DSH project packs into DSH through the native session persistence and workspace APIs",
+  "type": "module",
+  "main": "index.js",
+  "icon": "./icon.svg",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": "./index.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "README.md",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

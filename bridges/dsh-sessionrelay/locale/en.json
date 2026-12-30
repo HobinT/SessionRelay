@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "SessionRelay DSH bridge",
+    "description": "Lets SessionRelay import DSH project sessions through DSH's native session persistence and workspace APIs.",
+    "detail": "docs/DETAIL.md"
+  }
+}

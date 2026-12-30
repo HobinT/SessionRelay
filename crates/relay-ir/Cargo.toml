@@ -1,0 +1,11 @@
+[package]
+name = "relay-ir"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+chrono.workspace = true
+relay-core = { path = "../relay-core" }
+serde.workspace = true
+serde_json.workspace = true
