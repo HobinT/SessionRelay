@@ -30,13 +30,13 @@
 
 ## 在 Tauri 桌面端
 
-桌面端不再使用演示数据：启动时由 Rust 扫描本机来源，目前 Claude Code / Pi / DeepSeek Harness 的读取适配器已接入；不支持或未发现存储目录的来源会标记为“未接入/未发现”。会话详情、真实导出与真实交接可用；**导入** 页支持原生文件选择器，选择 `.relaypack` 后自动识别 Claude Code 会话包与 VS Code Agent Host 项目包，并使用原生文件夹选择器选择 Agent Host 目标项目。**导出包** 页提供 Agent Host 项目浏览/会话树/导出入口，Agent Host 项目包导入也统一在导入页完成（写入前要求关闭 VS Code）。
+桌面端不再使用演示数据：启动时由 Rust 扫描本机来源，目前 Claude Code / Pi / DeepSeek Harness 的读取适配器已接入；不支持或未发现存储目录的来源会标记为“未接入/未发现”。会话详情、真实导出与真实交接可用；**导入** 页支持原生文件选择器，选择 `.relaypack` 后自动识别 Claude Code / Pi 会话包与 VS Code Agent Host 项目包，Claude Code 与 Pi 共用同一套预演→确认→写入流程，并使用原生文件夹选择器选择 Agent Host 目标项目。**导出包** 页提供 Agent Host 项目浏览/会话树/导出入口，Agent Host 项目包导入也统一在导入页完成（写入前要求关闭 VS Code）。
 
-导入页和 Agent Host 导出页使用真实的 Tauri IPC 命令：`native_pick_import_pack`、`native_pick_folder`、`native_import_pack_info`、`native_claude_import_plan`、`native_claude_import_apply`、`native_agent_host_projects`、`native_agent_host_tree`、`native_agent_host_export`、`native_agent_host_import_plan`、`native_agent_host_import_apply`。真实 Tauri 的 Agent Host 端到端验证记录见 [实现状态](../docs/implementation-status.md)。
+导入页和 Agent Host 导出页使用真实的 Tauri IPC 命令：`native_pick_import_pack`、`native_pick_folder`、`native_import_pack_info`、`native_claude_import_plan`、`native_claude_import_apply`、`native_pi_import_plan`、`native_pi_import_apply`、`native_agent_host_projects`、`native_agent_host_tree`、`native_agent_host_export`、`native_agent_host_import_plan`、`native_agent_host_import_apply`。真实 Tauri 的 Agent Host 端到端验证记录见 [实现状态](../docs/implementation-status.md)。
 
 桌面端会自动应用同一套响应式布局，并在 Tauri 中启用自定义标题栏、真实窗口控制和按需加载会话详情。相关验证脚本：
 
-- `ui-demo/tests/native-smoke.mjs`：用 mock IPC 在浏览器中验证 live 模式，包括 DSH 来源筛选与映射、Agent Host 项目树、导出和导入预演/确认流程；
+- `ui-demo/tests/native-smoke.mjs`：用 mock IPC 在浏览器中验证 live 模式，包括 DSH 来源筛选与映射、Agent Host 项目树、Claude / Pi 导入与导出、导入预演/确认流程；
 - 实际 Tauri 窗口使用 WebView2 远程调试手动验证，截图位于 `docs/screenshots/tauri-live-*.png`；Agent Host 页面见 [tauri-live-agent-host.png](../docs/screenshots/tauri-live-agent-host.png)。
 
 ## 建议体验路径

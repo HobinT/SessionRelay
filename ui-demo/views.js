@@ -725,7 +725,7 @@ function renderImportsLive() {
       <div class="dropzone">
         <div class="drop-icon">${icon('upload')}</div>
         <h3>选择 .relaypack 导入包</h3>
-        <p>不用手动选类型：选中文件后会自动识别 Claude Code 会话包或 VS Code Agent Host 项目包。</p>
+        <p>不用手动选类型：选中文件后会自动识别 Claude Code / Pi 会话包或 VS Code Agent Host 项目包。</p>
         <button class="btn btn-primary" type="button" data-action="choose-import-pack" ${busy ? 'disabled' : ''}>${icon('folder')}${flow.pickBusy ? '正在打开…' : '选择文件'}</button>
       </div>`;
   } else {
@@ -734,9 +734,11 @@ function renderImportsLive() {
       ? 'Agent Host 项目包'
       : kind === 'claude'
         ? 'Claude Code 会话包'
-        : flow.pickBusy
-          ? '正在识别…'
-          : '无法识别';
+        : kind === 'pi'
+          ? 'Pi 会话包'
+          : flow.pickBusy
+            ? '正在识别…'
+            : '无法识别';
     const title = info && info.title ? info.title : '已选择导入包';
     const summary = info ? `
       <div class="agent-host-plan-counts">
@@ -775,7 +777,8 @@ function renderImportsLive() {
             </label>
             <button class="btn btn-primary" type="button" data-agent-host-import-apply ${!ah.importAck || ah.importBusy ? 'disabled' : ''}>${icon('upload')}${ah.importApplyBusy ? '正在写入' : '写入 Agent Host'}</button>
           </div>` : ''}`;
-    } else if (kind === 'claude') {
+    } else if (kind === 'claude' || kind === 'pi') {
+      const label = kind === 'pi' ? 'Pi' : 'Claude Code';
       const plan = flow.claudePlan;
       const receipt = flow.claudeReceipt;
       const claudeBusy = flow.claudeBusy || flow.claudeApplyBusy;
@@ -796,9 +799,9 @@ function renderImportsLive() {
           <div class="agent-host-apply">
             <label class="agent-host-ack">
               <input class="checkbox" type="checkbox" data-claude-import-ack ${flow.claudeAck ? 'checked' : ''} ${claudeBusy ? 'disabled' : ''}>
-              <span>我会先关闭 Claude Code（CLI 和 VS Code 扩展），并确认写入这些文件。</span>
+              <span>${kind === 'pi' ? '我会先关闭正在运行的 Pi，并确认写入这些文件。' : '我会先关闭 Claude Code（CLI 和 VS Code 扩展），并确认写入这些文件。'}</span>
             </label>
-            <button class="btn btn-primary" type="button" data-claude-import-apply ${!flow.claudeAck || claudeBusy ? 'disabled' : ''}>${icon('upload')}${flow.claudeApplyBusy ? '正在写入' : '写入 Claude Code'}</button>
+            <button class="btn btn-primary" type="button" data-claude-import-apply ${!flow.claudeAck || claudeBusy ? 'disabled' : ''}>${icon('upload')}${flow.claudeApplyBusy ? '正在写入' : `写入 ${label}`}</button>
           </div>` : ''}`;
     }
     selected = `
@@ -825,7 +828,7 @@ function renderImportsLive() {
       <div>
         <div class="eyebrow"><span class="dot"></span>Import · 导入</div>
         <h1>导入会话包</h1>
-        <p>直接选择 .relaypack 文件，自动识别 Claude Code 会话包与 VS Code Agent Host 项目包；预演通过后再写入。</p>
+        <p>直接选择 .relaypack 文件，自动识别 Claude Code / Pi 会话包与 VS Code Agent Host 项目包；预演通过后再写入。</p>
       </div>
       <div class="page-actions">
         <button class="btn btn-secondary" type="button" data-nav="packages">${icon('package')}导出包</button>

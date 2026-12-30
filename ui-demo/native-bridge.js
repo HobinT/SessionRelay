@@ -355,6 +355,14 @@
     return invoke('native_claude_import_apply', { packPath, force: !!force });
   }
 
+  function piImportPlan(packPath, force) {
+    return invoke('native_pi_import_plan', { packPath, force: !!force });
+  }
+
+  function piImportApply(packPath, force) {
+    return invoke('native_pi_import_apply', { packPath, force: !!force });
+  }
+
   function windowAction(action) {
     if (action === 'minimize') return invoke('window_minimize');
     if (action === 'maximize') return invoke('window_toggle_maximize');
@@ -400,6 +408,8 @@
     importPackInfo,
     claudeImportPlan,
     claudeImportApply,
+    piImportPlan,
+    piImportApply,
     windowAction,
     windowDrag,
     agentToSource,

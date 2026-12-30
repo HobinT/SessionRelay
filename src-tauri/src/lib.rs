@@ -126,7 +126,7 @@ mod import_pack_tests {
     }
 
     #[test]
-    fn detects_agent_host_and_claude_packs() {
+    fn detects_agent_host_claude_and_pi_packs() {
         let agent_host = write_pack(
             "agent-host",
             &json!({
@@ -198,8 +198,36 @@ mod import_pack_tests {
         assert_eq!(info.agent.as_deref(), Some("claude-code"));
         assert_eq!(info.claude_transcripts, 1);
 
+        let pi = write_pack(
+            "pi",
+            &json!({
+                "format": "sessionrelay.archive/1",
+                "created_at": "2026-12-29T00:00:00Z",
+                "generator": "test",
+                "sessions": [{
+                    "agent": "pi",
+                    "session_id": "p1",
+                    "title": "Demo Pi",
+                    "canonical_path": "canonical/0.json",
+                    "native_files": [{
+                        "path": "native/0/demo/p1.jsonl",
+                        "role": "main_transcript",
+                        "media_type": null
+                    }],
+                    "diagnostics": []
+                }],
+                "files": []
+            }),
+        );
+        let info = import_pack_info(&pi).unwrap();
+        assert_eq!(info.kind, "pi");
+        assert_eq!(info.title, "Demo Pi");
+        assert_eq!(info.sessions, 1);
+        assert_eq!(info.agent.as_deref(), Some("pi"));
+
         let _ = std::fs::remove_file(agent_host);
         let _ = std::fs::remove_file(claude);
+        let _ = std::fs::remove_file(pi);
     }
 }
 
@@ -270,29 +298,31 @@ fn import_pack_info(path: &Path) -> Result<ImportPackInfo, String> {
     }
     let engine = Engine::new();
     let manifest = engine.inspect_archive(path).map_err(|error| {
-        format!("无法识别这个导入包：{error}。目前支持 Claude Code 会话包和 VS Code Agent Host 项目包。")
+        format!("无法识别这个导入包：{error}。目前支持 Claude Code / Pi 会话包和 VS Code Agent Host 项目包。")
     })?;
-    let session = manifest
-        .sessions
-        .iter()
-        .find(|session| {
-            session.agent == AgentId::ClaudeCode
+    let find_main = |agent: AgentId| {
+        manifest.sessions.iter().find(|session| {
+            session.agent == agent
                 && session
                     .native_files
                     .iter()
                     .any(|file| file.role == NativeFileRole::MainTranscript)
         })
+    };
+    let (kind, session) = find_main(AgentId::ClaudeCode)
+        .map(|session| ("claude", session))
+        .or_else(|| find_main(AgentId::Pi).map(|session| ("pi", session)))
         .ok_or_else(|| {
-            "已识别为会话包，但其中没有可恢复的 Claude Code 转录；当前桌面版仅支持 Claude Code 单会话 L0 导入。"
+            "已识别为会话包，但其中没有可恢复的 Claude Code 或 Pi 转录；当前桌面版仅支持 Claude Code / Pi 单会话 L0 导入。"
                 .to_string()
         })?;
     Ok(ImportPackInfo {
         path: path.to_string_lossy().to_string(),
-        kind: "claude".into(),
+        kind: kind.into(),
         format: manifest.format,
         title: session.title.clone(),
         sessions: manifest.sessions.len(),
-        agent: Some(AgentId::ClaudeCode.as_str().to_string()),
+        agent: Some(session.agent.as_str().to_string()),
         source_project_path: None,
         source_project_exists: false,
         visible_chats: 0,
@@ -389,6 +419,39 @@ fn native_claude_import_apply(
     }
     engine
         .apply_claude_import(&plan)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn native_pi_import_plan(pack_path: String, force: Option<bool>) -> Result<ImportPlan, String> {
+    let engine = Engine::new();
+    engine
+        .plan_pi_import(
+            &PathBuf::from(pack_path),
+            &context(),
+            force.unwrap_or(false),
+        )
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn native_pi_import_apply(pack_path: String, force: Option<bool>) -> Result<ImportReceipt, String> {
+    let engine = Engine::new();
+    let plan = engine
+        .plan_pi_import(
+            &PathBuf::from(pack_path),
+            &context(),
+            force.unwrap_or(false),
+        )
+        .map_err(|error| error.to_string())?;
+    if !plan.can_apply {
+        return Err(format!(
+            "目标位置已有 {} 个同名文件；请勾选“备份后覆盖”并重新预演。",
+            plan.conflicts.len()
+        ));
+    }
+    engine
+        .apply_pi_import(&plan)
         .map_err(|error| error.to_string())
 }
 
@@ -647,6 +710,8 @@ pub fn run() {
             native_import_pack_info,
             native_claude_import_plan,
             native_claude_import_apply,
+            native_pi_import_plan,
+            native_pi_import_apply,
             native_agent_host_projects,
             native_agent_host_tree,
             native_agent_host_export,

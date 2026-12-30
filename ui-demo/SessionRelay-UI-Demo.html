@@ -1362,6 +1362,9 @@ html[data-theme="light"] .seg-btn.active { border: 1px solid var(--line); }
 .agent-host-field-label { color: var(--muted-2); font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
 .agent-host-import-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .agent-host-import-actions .btn-primary { flex: 1 1 150px; }
+.import-target-row { display: flex; align-items: center; gap: 8px; }
+.import-target-row .text-input { flex: 1; min-width: 0; }
+.import-target-row .btn { flex: none; }
 .agent-host-import .callout { margin-top: 11px; }
 .agent-host-report { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); transition: opacity 0.15s ease; }
 .agent-host-report.is-stale { opacity: 0.48; }
@@ -1525,10 +1528,6 @@ html[data-theme="light"] .seg-btn.active { border: 1px solid var(--line); }
           </div>
           <div class="nav-group">
             <div class="group-label">工具</div>
-            <button class="nav-item" type="button" data-nav="agent-host" title="VS Code Agent Host">
-              <svg class="ic" aria-hidden="true"><use href="#i-layers"></use></svg>
-              <span class="nav-label">Agent Host</span>
-            </button>
             <button class="nav-item" type="button" data-nav="diagnostics" title="诊断">
               <svg class="ic" aria-hidden="true"><use href="#i-activity"></use></svg>
               <span class="nav-label">诊断</span>
@@ -1548,7 +1547,15 @@ html[data-theme="light"] .seg-btn.active { border: 1px solid var(--line); }
         </div>
       </aside>
 
-      <main class="main" id="main" tabindex="-1"></main>
+      <main class="main" id="main" tabindex="-1">
+        <section class="view">
+          <div class="empty-state">
+            <span class="empty-icon"><span class="spinner"></span></span>
+            <h3>正在扫描本机会话…</h3>
+            <p>只读读取本机转录；不会修改会话数据。</p>
+          </div>
+        </section>
+      </main>
     </div>
   </div>
 
@@ -2634,47 +2641,193 @@ function renderSession(id) {
    Imports landing
    ========================================================================== */
 
+function claudeImportPlanHtml(plan) {
+  const conflicts = Array.isArray(plan.conflicts) ? plan.conflicts : [];
+  const warnings = Array.isArray(plan.warnings) ? plan.warnings : [];
+  const operations = Array.isArray(plan.operations) ? plan.operations : [];
+  const status = plan.can_apply
+    ? { tone: 'info', label: '预演通过 · 尚未写入' }
+    : { tone: 'danger', label: '存在冲突 · 需勾选备份后覆盖' };
+  return `
+    <div class="agent-host-report">
+      <div class="agent-host-report-head">
+        <div>
+          <div class="agent-host-report-heading">导入预演</div>
+          <div class="card-sub agent-host-report-pack">${esc(plan.title || '')} · ${esc(plan.source_session_id || '')}</div>
+        </div>
+        <span class="pill ${status.tone}">${status.label}</span>
+      </div>
+      <div class="agent-host-report-grid">
+        <div><span>来源</span><code>${esc(plan.target_agent || 'claude-code')}</code></div>
+        <div><span>目标根目录</span><code>${esc(plan.target_root || '')}</code></div>
+        <div><span>原始工作目录</span><code>${esc(plan.cwd || '')}</code></div>
+        <div><span>导入方式</span><code>${esc(plan.method || 'L0-native-restore')}</code></div>
+      </div>
+      <div class="agent-host-plan-counts">
+        <span><strong>${operations.length}</strong> 个文件</span>
+        <span><strong>${conflicts.length}</strong> 个冲突</span>
+      </div>
+      ${conflicts.length ? `
+        <div class="agent-host-plan-section">
+          <div class="agent-host-plan-section-title danger">冲突</div>
+          <ul class="agent-host-list danger">${conflicts.map((conflict) => `<li>${esc(conflict)}</li>`).join('')}</ul>
+        </div>` : ''}
+      ${warnings.length ? `
+        <div class="agent-host-plan-section">
+          <div class="agent-host-plan-section-title">警告</div>
+          <ul class="agent-host-list">${warnings.map((warning) => `<li>${esc(warning)}</li>`).join('')}</ul>
+        </div>` : ''}
+      ${operations.length ? `
+        <div class="agent-host-plan-section">
+          <div class="agent-host-plan-section-title">将写入</div>
+          <ul class="agent-host-list">${operations.map((operation) => `<li><code>${esc(operation.archive_path || '')}</code> → <code>${esc(operation.target_path || '')}</code>${operation.backup_path ? ` <span>（备份到 ${esc(operation.backup_path)}）</span>` : ''}</li>`).join('')}</ul>
+        </div>` : ''}
+    </div>`;
+}
+
+function claudeImportReceiptHtml(receipt) {
+  return `
+    <div class="agent-host-report">
+      <div class="agent-host-report-head">
+        <div>
+          <div class="agent-host-report-heading">写入完成</div>
+          <div class="card-sub agent-host-report-pack">${esc(receipt.session_id || '')}</div>
+        </div>
+        <span class="pill ok">已写入</span>
+      </div>
+      <div class="agent-host-report-grid">
+        <div><span>目标位置</span><code>${esc(receipt.target_path || '')}</code></div>
+        <div><span>写入文件</span><code>${Number(receipt.files_written) || 0}</code></div>
+        <div><span>目标根目录</span><code>${esc(receipt.target_root || '')}</code></div>
+        <div><span>写入后验证</span><code>${receipt.verified ? '通过' : '未通过'}</code></div>
+      </div>
+      ${Array.isArray(receipt.backups) && receipt.backups.length ? `<div class="agent-host-plan-section"><div class="agent-host-plan-section-title">备份</div><ul class="agent-host-list">${receipt.backups.map((backup) => `<li><code>${esc(backup)}</code></li>`).join('')}</ul></div>` : ''}
+    </div>`;
+}
+
 function renderImportsLive() {
+  const flow = state.importFlow;
+  const ah = state.agentHost;
+  const info = flow.info;
+  const pack = flow.packPath;
+  const busy = flow.pickBusy || ah.importBusy || flow.claudeBusy || flow.claudeApplyBusy;
+  let selected = '';
+  if (!pack) {
+    selected = `
+      <div class="dropzone">
+        <div class="drop-icon">${icon('upload')}</div>
+        <h3>选择 .relaypack 导入包</h3>
+        <p>不用手动选类型：选中文件后会自动识别 Claude Code / Pi 会话包或 VS Code Agent Host 项目包。</p>
+        <button class="btn btn-primary" type="button" data-action="choose-import-pack" ${busy ? 'disabled' : ''}>${icon('folder')}${flow.pickBusy ? '正在打开…' : '选择文件'}</button>
+      </div>`;
+  } else {
+    const kind = info ? info.kind : '';
+    const kindLabel = kind === 'agent-host'
+      ? 'Agent Host 项目包'
+      : kind === 'claude'
+        ? 'Claude Code 会话包'
+        : kind === 'pi'
+          ? 'Pi 会话包'
+          : flow.pickBusy
+            ? '正在识别…'
+            : '无法识别';
+    const title = info && info.title ? info.title : '已选择导入包';
+    const summary = info ? `
+      <div class="agent-host-plan-counts">
+        <span><strong>${Number(info.sessions) || 0}</strong> 会话</span>
+        ${kind === 'agent-host'
+          ? `<span><strong>${Number(info.visible_chats) || 0}</strong> 可见 chat</span><span><strong>${Number(info.all_chats) || 0}</strong> 全部 chat</span><span><strong>${Number(info.claude_transcripts) || 0}</strong> Claude 转录</span>`
+          : `<span><strong>${esc(info.agent || 'claude-code')}</strong> 来源</span>`}
+      </div>` : '';
+    const source = info && info.source_project_path
+      ? `<div class="agent-host-plan-rows">源项目：${esc(info.source_project_path)}</div>`
+      : '';
+    let action = '';
+    if (kind === 'agent-host') {
+      const plan = ah.importPlan;
+      action = `
+        <div class="agent-host-form" style="margin-top:16px">
+          <label class="agent-host-field">
+            <span class="agent-host-field-label">目标项目文件夹（必须已存在）</span>
+            <div class="import-target-row">
+              <input class="text-input" id="agentHostImportTarget" type="text" spellcheck="false" autocomplete="off" value="${esc(ah.importTarget)}" placeholder="选择或输入目标项目文件夹" ${ah.importBusy ? 'disabled' : ''}>
+              <button class="btn btn-secondary" type="button" data-action="choose-import-target" ${ah.importBusy ? 'disabled' : ''}>${icon('folder')}选择文件夹</button>
+            </div>
+            <div class="input-hint">包里的项目路径会映射到这个文件夹；原项目路径在本机存在时会自动填入。</div>
+          </label>
+          <div class="agent-host-import-actions">
+            <button class="btn btn-primary" type="button" data-agent-host-import-plan ${ah.importBusy ? 'disabled' : ''}>${icon('search')}${ah.importApplyBusy ? '正在写入' : ah.importBusy ? '正在预演' : '预演导入'}</button>
+          </div>
+        </div>
+        ${ah.importPlanError ? `<div class="callout danger">${icon('alert')}<span>${esc(ah.importPlanError)}</span></div>` : ''}
+        ${plan ? agentHostPlanHtml(plan) : ''}
+        ${plan && plan.ready && !plan.applied ? `
+          <div class="agent-host-apply">
+            <label class="agent-host-ack">
+              <input class="checkbox" type="checkbox" data-agent-host-import-ack ${ah.importAck ? 'checked' : ''} ${ah.importBusy ? 'disabled' : ''}>
+              <span>目标项目路径正确；写入前我会关闭 VS Code。软件会自动备份目标数据库。</span>
+            </label>
+            <button class="btn btn-primary" type="button" data-agent-host-import-apply ${!ah.importAck || ah.importBusy ? 'disabled' : ''}>${icon('upload')}${ah.importApplyBusy ? '正在写入' : '写入 Agent Host'}</button>
+          </div>` : ''}`;
+    } else if (kind === 'claude' || kind === 'pi') {
+      const label = kind === 'pi' ? 'Pi' : 'Claude Code';
+      const plan = flow.claudePlan;
+      const receipt = flow.claudeReceipt;
+      const claudeBusy = flow.claudeBusy || flow.claudeApplyBusy;
+      action = `
+        <div class="agent-host-form" style="margin-top:16px">
+          <label class="agent-host-ack">
+            <input class="checkbox" type="checkbox" data-claude-import-force ${flow.claudeForce ? 'checked' : ''} ${claudeBusy ? 'disabled' : ''}>
+            <span>如果目标位置已有同名文件，先备份再覆盖（默认不覆盖）</span>
+          </label>
+          <div class="agent-host-import-actions">
+            <button class="btn btn-primary" type="button" data-claude-import-plan ${claudeBusy ? 'disabled' : ''}>${icon('search')}${flow.claudeBusy ? '正在预演' : '预演导入'}</button>
+          </div>
+        </div>
+        ${flow.claudeError ? `<div class="callout danger">${icon('alert')}<span>${esc(flow.claudeError)}</span></div>` : ''}
+        ${plan ? claudeImportPlanHtml(plan) : ''}
+        ${receipt ? claudeImportReceiptHtml(receipt) : ''}
+        ${plan && plan.can_apply ? `
+          <div class="agent-host-apply">
+            <label class="agent-host-ack">
+              <input class="checkbox" type="checkbox" data-claude-import-ack ${flow.claudeAck ? 'checked' : ''} ${claudeBusy ? 'disabled' : ''}>
+              <span>${kind === 'pi' ? '我会先关闭正在运行的 Pi，并确认写入这些文件。' : '我会先关闭 Claude Code（CLI 和 VS Code 扩展），并确认写入这些文件。'}</span>
+            </label>
+            <button class="btn btn-primary" type="button" data-claude-import-apply ${!flow.claudeAck || claudeBusy ? 'disabled' : ''}>${icon('upload')}${flow.claudeApplyBusy ? '正在写入' : `写入 ${label}`}</button>
+          </div>` : ''}`;
+    }
+    selected = `
+      <section class="card panel-pad" style="margin-top:16px">
+        <div class="section-head">
+          <div>
+            <h2>${esc(title)}</h2>
+            <p class="agent-host-report-pack">${esc(pack)}</p>
+          </div>
+          <span class="pill ${kind ? 'ok' : 'warn'}">${esc(kindLabel)}</span>
+        </div>
+        ${summary}
+        ${source}
+        ${flow.error ? `<div class="callout danger">${icon('alert')}<span>${esc(flow.error)}</span></div>` : ''}
+        ${action}
+        <div class="page-actions" style="margin-top:14px">
+          <button class="btn btn-secondary btn-sm" type="button" data-action="choose-import-pack" ${busy ? 'disabled' : ''}>${icon('upload')}重新选择文件</button>
+        </div>
+      </section>`;
+  }
   return `
   <section class="view">
     <div class="page-head">
       <div>
         <div class="eyebrow"><span class="dot"></span>Import · 导入</div>
         <h1>导入会话包</h1>
-        <p>Rust 核心已经实现 Claude Code 的 L0 计划、备份、冲突检查与回读验证；桌面端的文件选择和写入计划界面将在下一阶段接入。</p>
+        <p>直接选择 .relaypack 文件，自动识别 Claude Code / Pi 会话包与 VS Code Agent Host 项目包；预演通过后再写入。</p>
       </div>
       <div class="page-actions">
         <button class="btn btn-secondary" type="button" data-nav="packages">${icon('package')}导出包</button>
       </div>
     </div>
 
-    <div class="callout info">
-      ${icon('info')}
-      <div><strong>当前桌面版本尚未接入导入文件选择器。</strong> 请先用命令行；桌面端只读浏览、导出和交接已经可用。</div>
-    </div>
-
-    <section class="card panel-pad" style="margin-top:16px">
-      <div class="section-head">
-        <div>
-          <h2>命令行导入</h2>
-          <p>默认只输出计划；确认后加 --apply。遇到同 ID 目标文件时会拒绝，使用 --force 前会先备份。</p>
-        </div>
-        <span class="pill ok">${icon('shield')}L0 · Claude Code</span>
-      </div>
-      <pre class="tree-preview">sessionrelay import --to claude-code path\\to\\session.relaypack
-sessionrelay import --to claude-code path\\to\\session.relaypack --apply
-
-:: 目标已有同名文件时：
-sessionrelay import --to claude-code path\\to\\session.relaypack --force --apply</pre>
-      <div class="loss-list">
-        <div class="loss-item ok">${icon('check-circle')}<span><strong>写入前验证哈希</strong><span class="loss-sub">，并把计划写入的路径和丢失项列出来。</span></span></div>
-        <div class="loss-item ok">${icon('check-circle')}<span><strong>写入后重新解析目标</strong><span class="loss-sub">，验证会话 ID 与原生结构可读。</span></span></div>
-        <div class="loss-item info">${icon('info')}<span><strong>当前只支持 Claude Code 同源恢复</strong><span class="loss-sub">；Pi 与其余来源目前可读取与导出归档。</span></span></div>
-      </div>
-      <div class="page-actions" style="margin-top:14px">
-        <button class="btn btn-secondary" type="button" data-action="choose-file">${icon('upload')}选择文件（接入中）</button>
-      </div>
-    </section>
+    ${selected}
   </section>`;
 }
 
@@ -3027,6 +3180,7 @@ function renderPackages() {
         <p>本机共有 ${count} 个导出包。原生快照与规范化内容放在同一个带校验和的容器里。</p>
       </div>
       <div class="page-actions">
+        <button class="btn btn-secondary" type="button" data-nav="agent-host">${icon('layers')}Agent Host 项目</button>
         <button class="btn btn-primary" type="button" data-nav="imports">${icon('upload')}导入会话包</button>
       </div>
     </div>
@@ -3575,53 +3729,11 @@ function agentHostPlanHtml(report) {
     </div>`;
 }
 
-function agentHostImportHtml() {
-  const ah = state.agentHost;
-  const plan = ah.importPlan;
-  const busy = ah.importBusy;
-  const latest = ah.exportResult && ah.exportResult.archivePath;
-  return `
-    <section class="card panel-pad agent-host-import">
-      <div class="section-head">
-        <div>
-          <h2>导入项目包</h2>
-          <p>从另一台设备导入 Agent Host 项目。先预演，确认无冲突后再写入。</p>
-        </div>
-        <span class="pill ${state.live ? 'info' : 'plain'}">${state.live ? '安全写入' : '演示'}</span>
-      </div>
-      ${state.live ? '' : '<div class="callout info">' + icon('info') + '<span>浏览器演示不读取本机数据；桌面版会在这里连接本机 Agent Host。</span></div>'}
-      <div class="agent-host-form">
-        <label class="agent-host-field">
-          <span class="agent-host-field-label">Agent Host 项目包（.relaypack）</span>
-          <input class="text-input" id="agentHostImportPack" type="text" spellcheck="false" autocomplete="off" value="${esc(ah.importPack)}" placeholder="C:\\Users\\you\\Documents\\SessionRelay\\exports\\project.agent-host.relaypack" ${busy ? 'disabled' : ''}>
-        </label>
-        <label class="agent-host-field">
-          <span class="agent-host-field-label">目标项目路径</span>
-          <input class="text-input" id="agentHostImportTarget" type="text" spellcheck="false" autocomplete="off" value="${esc(ah.importTarget)}" placeholder="D:\\workspace\\project" ${busy ? 'disabled' : ''}>
-          <div class="input-hint">目标项目目录必须已存在；它用于替换包中记录的项目路径。</div>
-        </label>
-        <div class="agent-host-import-actions">
-          <button class="btn btn-primary" type="button" data-agent-host-import-plan ${busy ? 'disabled' : ''}>${icon('search')}${ah.importApplyBusy ? '正在写入' : ah.importBusy ? '正在预演' : '预演导入'}</button>
-          ${latest && latest !== ah.importPack ? `<button class="btn btn-ghost btn-sm" type="button" data-agent-host-use-export ${busy ? 'disabled' : ''}>${icon('download')}使用最近导出的包</button>` : ''}
-        </div>
-      </div>
-      ${ah.importPlanError ? `<div class="callout danger">${icon('alert')}<span>${esc(ah.importPlanError)}</span></div>` : ''}
-      ${plan ? agentHostPlanHtml(plan) : ''}
-      ${plan && plan.ready && !plan.applied ? `
-        <div class="agent-host-apply">
-          <label class="agent-host-ack">
-            <input class="checkbox" type="checkbox" data-agent-host-import-ack ${ah.importAck ? 'checked' : ''} ${busy ? 'disabled' : ''}>
-            <span>目标项目路径正确；写入前我会关闭 VS Code。软件会自动备份目标数据库。</span>
-          </label>
-          <button class="btn btn-primary" type="button" data-agent-host-import-apply ${!ah.importAck || busy ? 'disabled' : ''}>${icon('upload')}${ah.importApplyBusy ? '正在写入' : '写入 Agent Host'}</button>
-        </div>` : ''}
-    </section>`;
-}
-
 function agentHostExportResultHtml() {
   const result = state.agentHost.exportResult;
   if (!result) return '';
   const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+  const missingTranscripts = warnings.filter((warning) => String(warning).startsWith('No Claude native transcript file found'));
   return `
     <section class="card panel-pad agent-host-export-result">
       <div class="section-head">
@@ -3636,6 +3748,7 @@ function agentHostExportResultHtml() {
         <div class="agent-host-export-meta">${esc(result.fileName || '')} · ${formatBytesSize(result.sizeBytes)} · ${Number(result.sessionCount) || 0} 会话 · ${Number(result.fileCount) || 0} 文件</div>
         <div class="agent-host-export-meta">${result.includeExternal ? '包含自动发现的外部会话' : '仅内部会话'}</div>
       </div>
+      ${missingTranscripts.length ? `<div class="callout danger">${icon('alert')}<span>有 ${missingTranscripts.length} 个 chat 缺少 Claude 原生转录；导入后这些 chat 会没有对话正文。请确认 Claude 数据目录包含对应 sdkSessionId 的 .jsonl 后重新导出。</span></div>` : ''}
       ${warnings.length ? `<ul class="agent-host-list">${warnings.map((warning) => `<li>${esc(warning)}</li>`).join('')}</ul>` : ''}
     </section>`;
 }
@@ -3665,8 +3778,8 @@ function renderAgentHost() {
       <div class="page-head">
         <div>
           <div class="eyebrow"><span class="dot"></span>VS Code Agent Host · 智能体窗口</div>
-          <h1>Agent Host 会话树</h1>
-          <p>按项目查看智能体窗口中的 Claude 会话，保留 session → default/peer chat 结构；导出只读，导入先预演再写入。</p>
+          <h1>Agent Host 项目导出</h1>
+          <p>按项目查看智能体窗口中的 Claude 会话，保留 session → default/peer chat 结构；导入项目包请到「导入」页选择文件，会自动识别。</p>
         </div>
         <div class="page-actions">
           <button class="btn btn-secondary" type="button" data-agent-host-refresh ${loading ? 'disabled' : ''}>${icon('refresh')}${loading ? '读取中' : '刷新项目'}</button>
@@ -3679,7 +3792,7 @@ function renderAgentHost() {
             <div class="section-head">
               <div>
                 <h2>本机 Agent Host 数据</h2>
-                <p>${live ? '导出只读打开数据库；写入导入包前会先校验冲突并备份目标数据库。' : '以下为演示路径；桌面版会显示本机路径。'}</p>
+                <p>${live ? '导出只读打开数据库，不会修改 VS Code 会话。' : '以下为演示路径；桌面版会显示本机路径。'}</p>
               </div>
               <span class="pill ${schemaTone}">${schemaLabel}</span>
             </div>
@@ -3711,18 +3824,17 @@ function renderAgentHost() {
         <aside class="agent-host-side">
           ${live && ah.exportError ? `<section class="card panel-pad"><div class="callout danger">${icon('alert')}<span>Agent Host 导出失败：${esc(ah.exportError)}</span></div></section>` : ''}
           ${agentHostExportResultHtml()}
-          ${agentHostImportHtml()}
           <section class="card panel-pad agent-host-note">
             <div class="section-head">
               <div>
-                <h2>安全边界</h2>
-                <p>Agent Host 没有稳定的离线导入接口，因此写入时会做严格检查和备份。</p>
+                <h2>导出说明</h2>
+                <p>导出只读取本机 Agent Host 数据，不会修改 VS Code 会话。</p>
               </div>
             </div>
             <ul class="agent-host-list">
-              <li>目标机需先用 VS Code 初始化 Agent Host，数据库 schema 为 22。</li>
-              <li>目标项目目录必须存在；导入会按它重写项目路径和派生哈希。</li>
-              <li>冲突时不会覆盖已有会话或文件；失败会清理新文件并恢复数据库。</li>
+              <li>默认只导出当前项目的内部会话；勾选后可包含外部自动发现的会话。</li>
+              <li>项目包包含 Agent Host 中央库、session.db、Claude 转录和 Agents 缓存。</li>
+              <li>导入项目包请到「导入」页选择文件，系统会自动识别、预演并备份目标数据。</li>
             </ul>
           </section>
         </aside>
@@ -4462,6 +4574,34 @@ function renderHandoffModal() {
     return invoke('native_agent_host_import_apply', { packPath, targetProject });
   }
 
+  function pickImportPack() {
+    return invoke('native_pick_import_pack');
+  }
+
+  function pickFolder(startDir) {
+    return invoke('native_pick_folder', { startDir: startDir || null });
+  }
+
+  function importPackInfo(packPath) {
+    return invoke('native_import_pack_info', { packPath });
+  }
+
+  function claudeImportPlan(packPath, force) {
+    return invoke('native_claude_import_plan', { packPath, force: !!force });
+  }
+
+  function claudeImportApply(packPath, force) {
+    return invoke('native_claude_import_apply', { packPath, force: !!force });
+  }
+
+  function piImportPlan(packPath, force) {
+    return invoke('native_pi_import_plan', { packPath, force: !!force });
+  }
+
+  function piImportApply(packPath, force) {
+    return invoke('native_pi_import_apply', { packPath, force: !!force });
+  }
+
   function windowAction(action) {
     if (action === 'minimize') return invoke('window_minimize');
     if (action === 'maximize') return invoke('window_toggle_maximize');
@@ -4502,6 +4642,13 @@ function renderHandoffModal() {
     agentHostExport,
     agentHostImportPlan,
     agentHostImportApply,
+    pickImportPack,
+    pickFolder,
+    importPackInfo,
+    claudeImportPlan,
+    claudeImportApply,
+    piImportPlan,
+    piImportApply,
     windowAction,
     windowDrag,
     agentToSource,
@@ -4569,6 +4716,19 @@ const state = {
     importBusy: false,
     importApplyBusy: false,
     importAck: false
+  },
+  importFlow: {
+    pickBusy: false,
+    packPath: '',
+    info: null,
+    error: null,
+    claudePlan: null,
+    claudeBusy: false,
+    claudeApplyBusy: false,
+    claudeForce: false,
+    claudeAck: false,
+    claudeError: null,
+    claudeReceipt: null
   }
 };
 
@@ -5175,9 +5335,6 @@ async function loadAgentHost(force) {
       ah.treeLoading = {};
       ah.treeErrors = {};
     }
-    if (!ah.importPack && ah.exportResult && ah.exportResult.archivePath) {
-      ah.importPack = ah.exportResult.archivePath;
-    }
   } catch (error) {
     ah.error = String(error);
     ah.loaded = false;
@@ -5243,7 +5400,6 @@ async function exportAgentHostProject(index) {
   try {
     const result = await window.SessionRelayNative.agentHostExport(agentHostProjectSelector(project), ah.includeExternal);
     ah.exportResult = result;
-    if (!ah.importPack && result && result.archivePath) ah.importPack = result.archivePath;
     showToast(`Agent Host 项目包已导出：${result.fileName || result.archivePath || ''}`);
   } catch (error) {
     ah.exportError = String(error);
@@ -5252,16 +5408,6 @@ async function exportAgentHostProject(index) {
     ah.exportBusy = null;
     if (state.view === 'agent-host') renderMain(true);
   }
-}
-
-function useAgentHostExportPack() {
-  const ah = state.agentHost;
-  if (!ah.exportResult || !ah.exportResult.archivePath) return;
-  ah.importPack = ah.exportResult.archivePath;
-  ah.importPlan = null;
-  ah.importPlanError = null;
-  ah.importAck = false;
-  renderMain(true);
 }
 
 async function planAgentHostImport() {
@@ -5282,7 +5428,7 @@ async function planAgentHostImport() {
   if (!pack || !target) {
     ah.importPlan = null;
     ah.importAck = false;
-    ah.importPlanError = '请填写 Agent Host 项目包和目标项目路径。';
+    ah.importPlanError = '请先选择导入包和目标项目文件夹。';
     renderMain(true);
     return;
   }
@@ -5301,7 +5447,7 @@ async function planAgentHostImport() {
     showToast(`Agent Host 预演失败：${error}`, 'warn');
   } finally {
     ah.importBusy = false;
-    if (state.view === 'agent-host') renderMain(true);
+    if (state.view === 'agent-host' || state.view === 'imports') renderMain(true);
   }
 }
 
@@ -5348,9 +5494,179 @@ async function applyAgentHostImport() {
   } finally {
     ah.importBusy = false;
     ah.importApplyBusy = false;
-    if (state.view === 'agent-host') renderMain(true);
+    if (state.view === 'agent-host' || state.view === 'imports') renderMain(true);
   }
   if (applied) loadAgentHost(true);
+}
+
+function refreshImportView() {
+  if (state.view === 'imports') renderMain(true);
+}
+
+function resetImportSelection(path) {
+  const flow = state.importFlow;
+  flow.packPath = path || '';
+  flow.info = null;
+  flow.error = null;
+  flow.claudePlan = null;
+  flow.claudeBusy = false;
+  flow.claudeApplyBusy = false;
+  flow.claudeForce = false;
+  flow.claudeAck = false;
+  flow.claudeError = null;
+  flow.claudeReceipt = null;
+  const ah = state.agentHost;
+  ah.importPack = '';
+  ah.importTarget = '';
+  ah.importPlan = null;
+  ah.importPlanError = null;
+  ah.importAck = false;
+}
+
+async function selectImportPack(path) {
+  if (!path || !state.live) return;
+  if (!window.SessionRelayNative || typeof window.SessionRelayNative.importPackInfo !== 'function') {
+    state.importFlow.error = '当前桌面桥接不包含导入包识别命令，请更新桌面版。';
+    refreshImportView();
+    return;
+  }
+  const flow = state.importFlow;
+  resetImportSelection(path);
+  flow.pickBusy = true;
+  refreshImportView();
+  try {
+    const info = await window.SessionRelayNative.importPackInfo(path);
+    flow.info = info;
+    if (info.kind === 'agent-host') {
+      state.agentHost.importPack = path;
+      if (info.source_project_exists && info.source_project_path) {
+        state.agentHost.importTarget = info.source_project_path;
+      }
+    }
+  } catch (error) {
+    flow.error = String(error);
+    showToast(`导入包识别失败：${error}`, 'warn');
+  } finally {
+    flow.pickBusy = false;
+    refreshImportView();
+  }
+}
+
+async function chooseImportPack() {
+  if (!state.live) {
+    showToast('浏览器演示不读取本机文件；请在桌面版选择导入包。', 'warn');
+    return;
+  }
+  if (!window.SessionRelayNative || typeof window.SessionRelayNative.pickImportPack !== 'function') {
+    showToast('当前桌面桥接不包含文件选择命令，请更新桌面版。', 'warn');
+    return;
+  }
+  const flow = state.importFlow;
+  if (flow.pickBusy) return;
+  flow.pickBusy = true;
+  refreshImportView();
+  try {
+    const path = await window.SessionRelayNative.pickImportPack();
+    if (path) await selectImportPack(path);
+  } catch (error) {
+    flow.error = String(error);
+    showToast(`选择导入包失败：${error}`, 'warn');
+  } finally {
+    flow.pickBusy = false;
+    refreshImportView();
+  }
+}
+
+async function chooseImportTargetFolder() {
+  if (!state.live || !window.SessionRelayNative || typeof window.SessionRelayNative.pickFolder !== 'function') {
+    showToast('当前桌面桥接不包含文件夹选择命令，请更新桌面版。', 'warn');
+    return;
+  }
+  const ah = state.agentHost;
+  const info = state.importFlow.info;
+  const start = ah.importTarget || (info && info.source_project_path) || '';
+  try {
+    const path = await window.SessionRelayNative.pickFolder(start);
+    if (!path) return;
+    ah.importTarget = path;
+    ah.importPlan = null;
+    ah.importPlanError = null;
+    ah.importAck = false;
+    refreshImportView();
+  } catch (error) {
+    ah.importPlanError = String(error);
+    showToast(`选择目标文件夹失败：${error}`, 'warn');
+    refreshImportView();
+  }
+}
+
+function sessionImportBridge(info) {
+  const native = window.SessionRelayNative;
+  if (!native) return null;
+  if (info && info.kind === 'pi') {
+    return { label: 'Pi', plan: native.piImportPlan, apply: native.piImportApply };
+  }
+  return { label: 'Claude Code', plan: native.claudeImportPlan, apply: native.claudeImportApply };
+}
+
+async function planClaudeImport() {
+  const flow = state.importFlow;
+  if (!state.live || !flow.packPath) return;
+  const bridge = sessionImportBridge(flow.info);
+  if (!bridge || typeof bridge.plan !== 'function') {
+    showToast('当前桌面桥接不包含会话导入命令，请更新桌面版。', 'warn');
+    return;
+  }
+  if (flow.claudeBusy || flow.claudeApplyBusy) return;
+  flow.claudeBusy = true;
+  flow.claudeError = null;
+  flow.claudePlan = null;
+  flow.claudeReceipt = null;
+  flow.claudeAck = false;
+  refreshImportView();
+  try {
+    flow.claudePlan = await bridge.plan(flow.packPath, flow.claudeForce);
+    if (!flow.claudePlan.can_apply) {
+      showToast('目标位置已有同名文件；如需覆盖，请勾选“备份后覆盖”后重新预演。', 'warn');
+    }
+  } catch (error) {
+    flow.claudeError = String(error);
+    showToast(`${bridge.label} 预演失败：${error}`, 'warn');
+  } finally {
+    flow.claudeBusy = false;
+    refreshImportView();
+  }
+}
+
+async function applyClaudeImport() {
+  const flow = state.importFlow;
+  const plan = flow.claudePlan;
+  if (!state.live || !flow.claudeAck || !plan || !plan.can_apply) {
+    showToast('请先完成无冲突的预演，并勾选写入前确认。', 'warn');
+    return;
+  }
+  const bridge = sessionImportBridge(flow.info);
+  if (!bridge || typeof bridge.apply !== 'function') {
+    showToast('当前桌面桥接不包含会话写入命令，请更新桌面版。', 'warn');
+    return;
+  }
+  if (flow.claudeBusy || flow.claudeApplyBusy) return;
+  flow.claudeApplyBusy = true;
+  flow.claudeError = null;
+  refreshImportView();
+  try {
+    const receipt = await bridge.apply(flow.packPath, flow.claudeForce);
+    flow.claudeReceipt = receipt;
+    flow.claudePlan = null;
+    flow.claudeAck = false;
+    showToast(`${bridge.label} 会话已写入：${receipt.session_id || ''}`);
+  } catch (error) {
+    flow.claudeError = String(error);
+    showToast(`${bridge.label} 写入失败：${error}`, 'warn');
+  } finally {
+    flow.claudeApplyBusy = false;
+    refreshImportView();
+  }
 }
 
 /* ==========================================================================
@@ -5359,8 +5675,10 @@ async function applyAgentHostImport() {
 
 function openImportForPackage(pkg, defaultTarget) {
   if (state.live) {
-    showToast('桌面端导入流程尚未接入；请使用 sessionrelay import。', 'warn');
     navigate('imports');
+    const path = pkg && (pkg.path || pkg.archivePath);
+    if (path) selectImportPack(path);
+    else chooseImportPack();
     return;
   }
   if (!pkg) return;
@@ -5506,7 +5824,17 @@ function handleMiscAction(action) {
       showToast(state.live ? '更早的消息当前未展开；导出和交接仍会包含完整历史。' : '更早的消息未在原型中展开；导出和交接仍会包含完整历史。');
       break;
     case 'choose-file':
-      showToast(state.live ? '桌面端文件选择与导入流程尚未接入；请使用 sessionrelay import。' : '前端原型未接入系统文件选择；请用下方示例会话包继续演示。', 'warn');
+      if (state.live) {
+        chooseImportPack();
+        break;
+      }
+      showToast('前端原型未接入系统文件选择；请用下方示例会话包继续演示。', 'warn');
+      break;
+    case 'choose-import-pack':
+      chooseImportPack();
+      break;
+    case 'choose-import-target':
+      chooseImportTargetFolder();
       break;
     case 'security-info':
       showToast('所有写入都会先生成只读计划并自动备份；源会话不会被修改。');
@@ -5589,11 +5917,6 @@ function onClick(event) {
     exportAgentHostProject(agentHostExport.dataset.agentHostExport);
     return;
   }
-  const agentHostUseExport = target.closest('[data-agent-host-use-export]');
-  if (agentHostUseExport) {
-    useAgentHostExportPack();
-    return;
-  }
   const agentHostPlan = target.closest('[data-agent-host-import-plan]');
   if (agentHostPlan) {
     planAgentHostImport();
@@ -5602,6 +5925,16 @@ function onClick(event) {
   const agentHostApply = target.closest('[data-agent-host-import-apply]');
   if (agentHostApply) {
     applyAgentHostImport();
+    return;
+  }
+  const claudeImportPlanButton = target.closest('[data-claude-import-plan]');
+  if (claudeImportPlanButton) {
+    planClaudeImport();
+    return;
+  }
+  const claudeImportApplyButton = target.closest('[data-claude-import-apply]');
+  if (claudeImportApplyButton) {
+    applyClaudeImport();
     return;
   }
 
@@ -5801,6 +6134,21 @@ function onClick(event) {
 function onChange(event) {
   const target = event.target;
   if (!(target instanceof Element)) return;
+  if (target.matches('[data-claude-import-force]')) {
+    const flow = state.importFlow;
+    flow.claudeForce = target.checked;
+    flow.claudePlan = null;
+    flow.claudeReceipt = null;
+    flow.claudeError = null;
+    flow.claudeAck = false;
+    renderMain(true);
+    return;
+  }
+  if (target.matches('[data-claude-import-ack]')) {
+    state.importFlow.claudeAck = target.checked;
+    renderMain(true);
+    return;
+  }
   if (target.matches('[data-agent-host-include-external]')) {
     state.agentHost.includeExternal = target.checked;
     renderMain(true);

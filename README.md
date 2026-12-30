@@ -19,7 +19,7 @@ SessionRelay 只做三件事，每件都做扎实：
 - **VS Code Agent Host**：按「项目 → session → chat」树浏览；整项目导出（中央库、逐 chat 数据、Claude 原生转录、Agents 窗口缓存）；导入时选目标项目文件夹，预演通过后才写入。已在隔离的 VS Code profile 里验证过会话树恢复。
 - **Claude Code**：扫描、导出、L0 原生回导（计划 → 冲突检查 → 备份 → 写入 → 验证）。
 - **DeepSeek Harness**：v4 会话只读解析与导出，含图像附件。
-- **Pi**：扫描、导出、L0 原生回导（按归档内的原路径写回会话根目录）。
+- **Pi**：扫描、导出、L0 原生回导（按归档内的原路径写回会话根目录；CLI 与桌面端导入页均可用）。
 - **上下文交接（handoff）**：从任意真实会话生成可编辑的 Markdown 交接文档，粘进新会话接着聊——不伪造工具调用，不假装是原会话。
 
 桌面端（Tauri 2）和 CLI 共用同一套 Rust 引擎。不想编译的话，直接用浏览器打开 [ui-demo/SessionRelay-UI-Demo.html](ui-demo/SessionRelay-UI-Demo.html) 就能点完整交互流程（单文件、离线、演示数据）。

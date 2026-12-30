@@ -386,9 +386,53 @@ const mock = {
     backups: [],
     verified: true
   },
+  importPackInfoPi: {
+    path: 'C:\\fixtures\\out\\pi-fixture.relaypack',
+    kind: 'pi',
+    format: 'sessionrelay/1',
+    title: '夹具：Pi 迁移发布脚本',
+    sessions: 1,
+    agent: 'pi',
+    source_project_path: null,
+    source_project_exists: false,
+    visible_chats: 0,
+    all_chats: 0,
+    claude_transcripts: 1,
+    warnings: []
+  },
+  piImportPlan: {
+    archive: 'C:\\fixtures\\out\\pi-fixture.relaypack',
+    archive_session_index: 0,
+    target_agent: 'pi',
+    target_root: 'C:\\Users\\hongb\\.pi\\agent\\sessions',
+    source_session_id: 'pi-fixture-0001',
+    title: '夹具：Pi 迁移发布脚本',
+    method: 'L0-native-restore',
+    cwd: 'C:\\work\\pi-demo',
+    operations: [{
+      archive_path: 'native/0/demo-project/2026-12-20T10-00-00-000Z_pi-fixture-0001.jsonl',
+      target_path: 'C:\\Users\\hongb\\.pi\\agent\\sessions\\demo-project\\2026-12-20T10-00-00-000Z_pi-fixture-0001.jsonl',
+      role: 'main_transcript',
+      backup_path: null
+    }],
+    conflicts: [],
+    force: false,
+    can_apply: true,
+    warnings: ['Close Pi before applying the plan.']
+  },
+  piImportReceipt: {
+    target_agent: 'pi',
+    target_root: 'C:\\Users\\hongb\\.pi\\agent\\sessions',
+    session_id: 'pi-fixture-0001',
+    target_path: 'C:\\Users\\hongb\\.pi\\agent\\sessions\\demo-project\\2026-12-20T10-00-00-000Z_pi-fixture-0001.jsonl',
+    files_written: 1,
+    backups: [],
+    verified: true
+  },
   pickPaths: [
     'C:\\fixtures\\out\\agent-host-fixture.relaypack',
-    'C:\\fixtures\\out\\claude-fixture.relaypack'
+    'C:\\fixtures\\out\\claude-fixture.relaypack',
+    'C:\\fixtures\\out\\pi-fixture.relaypack'
   ]
 };
 
@@ -416,9 +460,9 @@ const mockScript = `(() => {
           return 'D:\\\\target\\\\inventory';
         }
         if (command === 'native_import_pack_info') {
-          return String(args.packPath).endsWith('claude-fixture.relaypack')
-            ? data.importPackInfoClaude
-            : data.importPackInfoAgentHost;
+          if (String(args.packPath).endsWith('claude-fixture.relaypack')) return data.importPackInfoClaude;
+          if (String(args.packPath).endsWith('pi-fixture.relaypack')) return data.importPackInfoPi;
+          return data.importPackInfoAgentHost;
         }
         if (command === 'native_claude_import_plan') {
           await new Promise((resolve) => setTimeout(resolve, 30));
@@ -427,6 +471,14 @@ const mockScript = `(() => {
         if (command === 'native_claude_import_apply') {
           await new Promise((resolve) => setTimeout(resolve, 30));
           return data.claudeImportReceipt;
+        }
+        if (command === 'native_pi_import_plan') {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          return data.piImportPlan;
+        }
+        if (command === 'native_pi_import_apply') {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          return data.piImportReceipt;
         }
         if (command === 'native_agent_host_projects') return data.agentHost.projects;
         if (command === 'native_agent_host_tree') return data.agentHost.tree;
@@ -647,6 +699,21 @@ try {
   await waitFor("typeof state !== 'undefined' && state.importFlow.claudeReceipt !== null", 'claude import completes');
   check((await evaluate(`window.__calls.some((call) => call.command === 'native_claude_import_apply' && call.args.packPath === ${JSON.stringify(claudePack)} && call.args.force === false)`)) === true, 'claude import apply sends the detected pack');
   check((await evaluate("document.querySelector('#main')?.textContent.includes('写入完成')")) === true, 'claude import shows a receipt');
+
+  const piPack = 'C:\\fixtures\\out\\pi-fixture.relaypack';
+  await click('[data-action="choose-import-pack"]');
+  await waitFor("document.querySelector('#main')?.textContent.includes('Pi 会话包')", 'import pack auto-detected as Pi');
+  check((await evaluate(`window.__calls.some((call) => call.command === 'native_import_pack_info' && call.args.packPath === ${JSON.stringify(piPack)})`)) === true, 'third file pick resolves to the Pi pack');
+  await click('[data-claude-import-plan]');
+  await waitFor("document.querySelector('[data-claude-import-apply]') !== null", 'pi import plan renders through the shared flow');
+  check((await evaluate("document.querySelector('[data-claude-import-apply]')?.textContent.includes('写入 Pi')")) === true, 'pi apply button is labelled for Pi');
+  check((await evaluate("document.querySelector('.agent-host-report')?.textContent.includes('.pi\\\\agent\\\\sessions')")) === true, 'pi plan shows the Pi target root');
+  await click('[data-claude-import-ack]');
+  await waitFor("document.querySelector('[data-claude-import-apply]') && !document.querySelector('[data-claude-import-apply]').disabled", 'pi apply enables after acknowledgement');
+  await click('[data-claude-import-apply]');
+  await waitFor("typeof state !== 'undefined' && state.importFlow.claudeReceipt && state.importFlow.claudeReceipt.target_agent === 'pi'", 'pi import completes');
+  check((await evaluate(`window.__calls.some((call) => call.command === 'native_pi_import_plan' && call.args.packPath === ${JSON.stringify(piPack)} && call.args.force === false)`)) === true, 'pi plan uses the native pi command');
+  check((await evaluate(`window.__calls.some((call) => call.command === 'native_pi_import_apply' && call.args.packPath === ${JSON.stringify(piPack)} && call.args.force === false)`)) === true, 'pi apply uses the native pi command');
 
   /* VS Code Agent Host project tree and export, reached from the packages page */
   await click('.nav-item[data-nav="packages"]');

@@ -941,11 +941,21 @@ async function chooseImportTargetFolder() {
   }
 }
 
+function sessionImportBridge(info) {
+  const native = window.SessionRelayNative;
+  if (!native) return null;
+  if (info && info.kind === 'pi') {
+    return { label: 'Pi', plan: native.piImportPlan, apply: native.piImportApply };
+  }
+  return { label: 'Claude Code', plan: native.claudeImportPlan, apply: native.claudeImportApply };
+}
+
 async function planClaudeImport() {
   const flow = state.importFlow;
   if (!state.live || !flow.packPath) return;
-  if (!window.SessionRelayNative || typeof window.SessionRelayNative.claudeImportPlan !== 'function') {
-    showToast('当前桌面桥接不包含 Claude Code 导入命令，请更新桌面版。', 'warn');
+  const bridge = sessionImportBridge(flow.info);
+  if (!bridge || typeof bridge.plan !== 'function') {
+    showToast('当前桌面桥接不包含会话导入命令，请更新桌面版。', 'warn');
     return;
   }
   if (flow.claudeBusy || flow.claudeApplyBusy) return;
@@ -956,13 +966,13 @@ async function planClaudeImport() {
   flow.claudeAck = false;
   refreshImportView();
   try {
-    flow.claudePlan = await window.SessionRelayNative.claudeImportPlan(flow.packPath, flow.claudeForce);
+    flow.claudePlan = await bridge.plan(flow.packPath, flow.claudeForce);
     if (!flow.claudePlan.can_apply) {
       showToast('目标位置已有同名文件；如需覆盖，请勾选“备份后覆盖”后重新预演。', 'warn');
     }
   } catch (error) {
     flow.claudeError = String(error);
-    showToast(`Claude Code 预演失败：${error}`, 'warn');
+    showToast(`${bridge.label} 预演失败：${error}`, 'warn');
   } finally {
     flow.claudeBusy = false;
     refreshImportView();
@@ -976,8 +986,9 @@ async function applyClaudeImport() {
     showToast('请先完成无冲突的预演，并勾选写入前确认。', 'warn');
     return;
   }
-  if (!window.SessionRelayNative || typeof window.SessionRelayNative.claudeImportApply !== 'function') {
-    showToast('当前桌面桥接不包含 Claude Code 写入命令，请更新桌面版。', 'warn');
+  const bridge = sessionImportBridge(flow.info);
+  if (!bridge || typeof bridge.apply !== 'function') {
+    showToast('当前桌面桥接不包含会话写入命令，请更新桌面版。', 'warn');
     return;
   }
   if (flow.claudeBusy || flow.claudeApplyBusy) return;
@@ -985,14 +996,14 @@ async function applyClaudeImport() {
   flow.claudeError = null;
   refreshImportView();
   try {
-    const receipt = await window.SessionRelayNative.claudeImportApply(flow.packPath, flow.claudeForce);
+    const receipt = await bridge.apply(flow.packPath, flow.claudeForce);
     flow.claudeReceipt = receipt;
     flow.claudePlan = null;
     flow.claudeAck = false;
-    showToast(`Claude Code 会话已写入：${receipt.session_id || ''}`);
+    showToast(`${bridge.label} 会话已写入：${receipt.session_id || ''}`);
   } catch (error) {
     flow.claudeError = String(error);
-    showToast(`Claude Code 写入失败：${error}`, 'warn');
+    showToast(`${bridge.label} 写入失败：${error}`, 'warn');
   } finally {
     flow.claudeApplyBusy = false;
     refreshImportView();
