@@ -74,7 +74,7 @@ sessionrelay agent-host import ".\project.agent-host.relaypack" --target-project
 | 来源 | 读取/扫描 | `.relaypack` 导出 | 交接 Markdown | 原生回导 |
 |---|---|---|---|---|
 | Claude Code | 已实现 | 已实现 | 已实现 | **L0**（CLI；带计划/冲突/备份/回读验证） |
-| Pi | 已实现 | 已实现 | 已实现 | 未接入 |
+| Pi | 已实现 | 已实现 | 已实现 | **L0**（CLI；带计划/冲突/备份/回读验证） |
 | Codex | 未实现 | — | — | — |
 | DeepSeek Harness | 已实现（当前 v4） | 已实现 | 已实现 | 未接入（计划走桥接） |
 | Hermes Agent | 未实现 | — | — | — |
@@ -89,8 +89,9 @@ sessionrelay agent-host import ".\project.agent-host.relaypack" --target-project
 
 - 源会话始终只读；导出和回导不改写来源文件。
 - `.relaypack` 包含 `manifest.json`、规范化 JSON 与原生文件；每个内容文件记录 SHA-256 与大小，读取/校验时重新计算。
-- Claude L0 回导先生成计划，计算目标项目目录与目标文件；默认遇到已有文件拒绝写入。
+- Claude / Pi L0 回导先生成计划，计算目标目录与目标文件；默认遇到已有文件拒绝写入。
 - `force` 路径会在覆盖前把已有文件复制为 `*.sessionrelay-backup-<timestamp>`，写入后重新解析目标文件验证会话可读。
+- Pi L0 回导把会话 JSONL 写回目标会话根（`--pi-home` 或 `PI_CODING_AGENT_SESSION_DIR`，默认 `~/.pi/agent/sessions`）下的归档原相对路径；归档路径按组件校验，拒绝 `..` 与绝对路径逃逸；若目标根内另有同会话 id 的文件会给出重复告警。
 - 写入用同目录临时文件加 rename；写入中途失败会尽力恢复已备份的目标。
 - 包中不写入账号、API Key 或系统凭据；测试只使用合成夹具与隔离目录。
 
@@ -125,6 +126,12 @@ sessionrelay --claude-home D:\fixtures\claude-target import `
   --to claude-code D:\fixtures\out\demo.relaypack
 sessionrelay --claude-home D:\fixtures\claude-target import `
   --to claude-code D:\fixtures\out\demo.relaypack --apply
+
+# Pi L0：同样先计划再应用，目标根用 --pi-home 覆盖
+sessionrelay --pi-home D:\fixtures\pi-target import `
+  --to pi D:\fixtures\out\pi-demo.relaypack
+sessionrelay --pi-home D:\fixtures\pi-target import `
+  --to pi D:\fixtures\out\pi-demo.relaypack --apply
 ```
 
 当前导出只支持**一次一个会话**；`.relaypack` 格式本身可以容纳多个会话。多选导出在桌面端会只保留第一个并提示。
@@ -157,7 +164,7 @@ sessionrelay --claude-home D:\fixtures\claude-target import `
 
 ## 6. 测试与验证记录
 
-- Rust：`cargo test --workspace`，25 个测试通过；覆盖 AgentId（含稳定 serde 名称与旧 hyphen 别名）、IR、归档往返与冲突、Claude/Pi/DSH 解析、引擎扫描/导出/交接/L0 回导、Agent Host 项目/session/peer-chat 发现与项目导出（中央库过滤、session/chat 数据目录关联、Claude 转录、缓存和包校验），以及 Agent Host 导入（只读预演、路径映射、Claude 转录顶层 cwd 改写、catalog/metadata/acknowledged 哈希、缓存键重建、session.db 改写与备份、导入后校验、冲突拒绝与目标不存在拒绝）。DSH 覆盖多帧 zstd、当前代际选择、标题/消息/工具/附件捕获、空会话、历史格式诊断和截断尾帧恢复。
+- Rust：`cargo test --workspace`，31 个测试通过；覆盖 AgentId（含稳定 serde 名称与旧 hyphen 别名）、IR、归档往返与冲突、Claude/Pi/DSH 解析、引擎扫描/导出/交接/L0 回导（Claude 与 Pi 各一条往返：计划、冲突拒绝、force 备份、回读验证）、Agent Host 项目/session/peer-chat 发现与项目导出（中央库过滤、session/chat 数据目录关联、Claude 转录、缓存和包校验），以及 Agent Host 导入（只读预演、路径映射、Claude 转录顶层 cwd 改写、catalog/metadata/acknowledged 哈希、缓存键重建、session.db 改写与备份、导入后校验、冲突拒绝与目标不存在拒绝）。DSH 覆盖多帧 zstd、当前代际选择、标题/消息/工具/附件捕获、空会话、历史格式诊断和截断尾帧恢复。
 - 浏览器交互：30 项断言通过，覆盖会话、导出、交接、导入演示、Agent Host 项目/会话树演示与主题。
 - 自适应布局：72 项断言通过；覆盖 9 个路由（含 Agent Host）在 1440、1280、1180、1024、900、760 宽度下无横向溢出、导出弹窗在 1024/760 下不裁切，以及 1280 宽度下超长中文会话标题的省略与“不得压住来源徽章/时间”回归检查。
 - Tauri live 模式前端：35 项 mock IPC 断言通过，覆盖实时扫描映射、DSH 来源筛选与映射、按需加载、真实归档结构的预检、CLI 回退说明、Agent Host 项目/树/导出/导入预演与确认、以及窗口控制。
@@ -165,6 +172,7 @@ sessionrelay --claude-home D:\fixtures\claude-target import `
 - **真实项目隔离 VS Code 1.151.1 profile 验证通过**：只读导出真实项目（含 external 范围 8 个 session、12 个可见 chat / 18 个全部 chat、16 个 session.db、87 个 Claude 转录/子代理文件），导入到新初始化的完整 schema 隔离 profile；预演、写入和校验通过。打开 Agents 窗口后，5 个导入的 internal session 及其 peer chat 显示在目标项目路径下，external session 按目标默认 `showExternalSessions` 设置隐藏但数据已导入。第一次验证发现 Claude-backed internal session 的 workspace 回到源路径（原因是 JSONL 顶层 `cwd` 未映射），修复后重新导入第二个隔离 target profile 复验，全部导入 session 保持在目标路径下。目标 profile 未登录模型，未验证继续对话。
 - 实际 Tauri 2 窗口（WebView2 远程调试 + 合成夹具）验证通过：扫描 2 个夹具、会话详情、导出文件写入并从界面返回真实路径、导出包由 CLI 再次校验通过。
 - **真实 DSH 只读验证**：本机 `%USERPROFILE%\.dsh\sessions` 的 5 个当前 v4 会话被 CLI `scan --agent dsh` 列出（包括活动会话）；标题、轮次和工具调用数来自会话事件。对其中一个真实会话执行 `export --agent dsh` 生成 `.relaypack` 并通过 `verify`。验证只读取 DSH sessions/attachments，没有写入 DSH 数据。
+- **真实 Pi L0 回导隔离验证**：只读导出本机 `~/.pi/agent/sessions` 中的一个真实会话（共 40 个），随后把包写回 `--pi-home` 指定的临时目录：预演路径与归档内原相对路径一致、写入文件与源文件 SHA-256 相同、目标能被 `scan --agent pi` 发现；重复 `--apply` 因冲突被拒，`--force` 生成备份并回读验证通过；在目标根内复制一份同 id 文件后，计划出现「Pi may list the session twice」告警。全程未修改真实 Pi 目录（前后均为 40 个文件）。
 - **真实 Tauri 桌面端 DSH 读取验证**：启动新 release 后，来源状态为 Claude 21 个、DSH 5 个（DSH 已连接），总计 26 个会话；DSH 筛选列出 5 个真实会话，打开其中一个会话成功显示 18 条用户消息和 183 个工具调用。验证只读，没有修改 DSH 数据。
 - 自动化测试、Tauri/UI mock 和合成 Agent Host 端到端验证使用合成夹具（含 DSH 多帧 zstd 夹具）；真实项目的只读导出和隔离 VS Code 验证不修改真实 Agent Host/Claude/DSH 会话数据，临时包、隔离 profile 和目标目录在验证后清理。
 - 真实项目只读导出验证：默认 internal 范围覆盖 5 个 internal session、15 个 chat、16 个 session.db 和 85 个 Claude 转录/子代理文件；使用 `--include-external` 时覆盖 8 个 session、18 个 chat、16 个 session.db 和 87 个 Claude 转录/子代理文件。包校验通过；该验证只读取源数据并写入临时包，未修改真实会话。
@@ -207,9 +215,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1
 ## 8. 下一步建议
 
 1. **更多来源的桌面端 L0 导入**：统一导入页已支持 Claude Code 单会话包与 Agent Host 项目包；后续为 Pi 等来源接入相同计划/预演/备份/验证流程，并增加导入历史与回滚入口。
-2. **Pi L0 回导**：先做 Pi 的同源恢复和验证，再扩展 Codex；所有写入继续走同一套计划和备份事务。
-3. **安全选项**：敏感信息扫描、脱敏、age 加密；在此之前 UI 必须保持“未加密/未扫描”的显式标注。
-4. **大文件与性能**：当前会话捕获会把单个文件读入内存；后续改为流式哈希/写入，并对超大 JSONL 做增量加载。
-5. **其余来源读取器**：从 Codex、Hermes 开始，逐个接入同一 IR；DSH v4 已接入只读读取，VS Code Agent Host 现在已支持 Claude 的项目级导出/导入，但 Codex 等其他 provider 尚未接入。
-6. **Agent Host 后续验证**：在已登录的隔离 VS Code profile 中验证会话打开、继续对话、模型调用，并按结果补齐 workspace-level cache、provider 状态和原生文件/文件夹选择器。
-7. **版本与真实样本**：继续需要用户提供可脱敏的真实会话和目标软件版本，才能扩展原生写入认证。
+2. **安全选项**：敏感信息扫描、脱敏、age 加密；在此之前 UI 必须保持“未加密/未扫描”的显式标注。
+3. **大文件与性能**：当前会话捕获会把单个文件读入内存；后续改为流式哈希/写入，并对超大 JSONL 做增量加载。
+4. **其余来源读取器**：从 Codex、Hermes 开始，逐个接入同一 IR；DSH v4 已接入只读读取，VS Code Agent Host 现在已支持 Claude 的项目级导出/导入，但 Codex 等其他 provider 尚未接入。
+5. **Agent Host 后续验证**：在已登录的隔离 VS Code profile 中验证会话打开、继续对话、模型调用，并按结果补齐 workspace-level cache、provider 状态和原生文件/文件夹选择器。
+6. **版本与真实样本**：继续需要用户提供可脱敏的真实会话和目标软件版本，才能扩展原生写入认证。

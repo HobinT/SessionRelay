@@ -78,7 +78,7 @@ enum Command {
     Inspect { pack: PathBuf },
     /// Verify every checksum in a .relaypack archive.
     Verify { pack: PathBuf },
-    /// Preview or apply an L0 native restore. In this build the target must be Claude Code.
+    /// Preview or apply an L0 native restore. Supported targets: claude-code, pi.
     Import {
         #[arg(long)]
         to: AgentId,
@@ -722,10 +722,13 @@ fn import(
     apply: bool,
     json: bool,
 ) -> Result<()> {
-    if to != AgentId::ClaudeCode {
-        bail!("this build can only apply L0 native restores to claude-code, not {to}");
-    }
-    let plan = engine.plan_claude_import(pack, ctx, force)?;
+    let plan = match to {
+        AgentId::ClaudeCode => engine.plan_claude_import(pack, ctx, force)?,
+        AgentId::Pi => engine.plan_pi_import(pack, ctx, force)?,
+        other => {
+            bail!("this build can only apply L0 native restores to claude-code or pi, not {other}");
+        }
+    };
     if json && !apply {
         println!("{}", serde_json::to_string_pretty(&plan)?);
     } else {
@@ -741,7 +744,10 @@ fn import(
             plan.conflicts.len()
         );
     }
-    let receipt = engine.apply_claude_import(&plan)?;
+    let receipt = match to {
+        AgentId::Pi => engine.apply_pi_import(&plan)?,
+        _ => engine.apply_claude_import(&plan)?,
+    };
     if json {
         println!("{}", serde_json::to_string_pretty(&receipt)?);
     } else {

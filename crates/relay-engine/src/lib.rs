@@ -1,5 +1,6 @@
 use chrono::Utc;
 use relay_adapters::claude::{encode_project_dir, ClaudeAdapter};
+use relay_adapters::pi::{self, PiAdapter};
 use relay_adapters::{
     built_in_adapters, AdapterError, AgentAdapter, SessionCapture,
 };
@@ -532,10 +533,178 @@ impl Engine {
     }
 
     pub fn apply_claude_import(&self, plan: &ImportPlan) -> Result<ImportReceipt, EngineError> {
-        if plan.target_agent != AgentId::ClaudeCode {
+        self.apply_native_import(plan, AgentId::ClaudeCode)
+    }
+
+    pub fn plan_pi_import(
+        &self,
+        archive_path: &Path,
+        ctx: &DiscoveryContext,
+        force: bool,
+    ) -> Result<ImportPlan, EngineError> {
+        let manifest = read_manifest(archive_path)?;
+        verify_pack(archive_path)?;
+
+        let (session_index, manifest_session) = manifest
+            .sessions
+            .iter()
+            .enumerate()
+            .find(|(_, session)| {
+                session.agent == AgentId::Pi
+                    && session
+                        .native_files
+                        .iter()
+                        .any(|file| file.role == NativeFileRole::MainTranscript)
+            })
+            .ok_or_else(|| {
+                EngineError::Unsupported(
+                    "This pack has no Pi session with a native transcript; L0 restore is unavailable."
+                        .into(),
+                )
+            })?;
+        let canonical = read_canonical(archive_path, &manifest_session.canonical_path)?;
+        let target_root = pi::resolve_root(ctx);
+        let session_id = canonical.session.native_id.clone();
+        if session_id.is_empty() {
+            return Err(EngineError::Unsupported(
+                "The Pi session has no native session id.".into(),
+            ));
+        }
+        let cwd = canonical
+            .session
+            .workspaces
+            .first()
+            .filter(|value| !value.is_empty())
+            .cloned()
+            .unwrap_or_default();
+
+        // Pi stores one JSONL per session under an encoded-cwd directory and
+        // the archived path is already that root-relative path, so restore it
+        // verbatim under the target root instead of re-deriving the layout.
+        let prefix = format!("native/{session_index}/");
+        let mut operations = Vec::new();
+        let mut conflicts = Vec::new();
+        for file in &manifest_session.native_files {
+            if file.role != NativeFileRole::MainTranscript {
+                return Err(EngineError::Unsupported(format!(
+                    "Unexpected native file role {:?} for Pi L0 restore. The archive may be newer than this build.",
+                    file.role
+                )));
+            }
+            let relative = file.path.strip_prefix(&prefix).ok_or_else(|| {
+                EngineError::InvalidArchive(format!(
+                    "Pi native file path {} is not relative to the session root.",
+                    file.path
+                ))
+            })?;
+            let target_path = join_under_root(&target_root, relative)?;
+            if target_path.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
+                return Err(EngineError::InvalidArchive(format!(
+                    "Pi session files must have a .jsonl extension, got {}",
+                    file.path
+                )));
+            }
+            if target_path.exists() {
+                conflicts.push(target_path.clone());
+            }
+            operations.push(ImportOperation {
+                archive_path: file.path.clone(),
+                target_path,
+                role: file.role,
+                backup_path: None,
+            });
+        }
+
+        if operations.is_empty() {
+            return Err(EngineError::Unsupported(
+                "The archive contains no restorable Pi native files.".into(),
+            ));
+        }
+        let mut seen_targets = HashSet::new();
+        for operation in &operations {
+            if !seen_targets.insert(operation.target_path.clone()) {
+                return Err(EngineError::InvalidArchive(format!(
+                    "Two native files map to the same target path: {}",
+                    operation.target_path.display()
+                )));
+            }
+        }
+
+        let can_apply = conflicts.is_empty() || force;
+        if force {
+            let timestamp = Utc::now().format("%Y%m%d-%H%M%S").to_string();
+            for operation in &mut operations {
+                if operation.target_path.exists() {
+                    operation.backup_path =
+                        Some(unique_backup_path(&operation.target_path, &timestamp));
+                }
+            }
+        }
+
+        let mut warnings = vec![
+            "L0 restore writes the session file back to its original root-relative path under the Pi session root.".to_string(),
+            "Close Pi before applying the plan.".to_string(),
+        ];
+        if let Some(other) =
+            pi::duplicate_session_file(&target_root, &session_id, &operations[0].target_path)
+        {
+            warnings.push(format!(
+                "A file for this session id already exists at {}. Pi may list the session twice.",
+                other.display()
+            ));
+        }
+        if conflicts.is_empty() {
+            // No extra warning.
+        } else if force {
+            warnings.push(
+                "Existing target files will be backed up before they are replaced.".to_string(),
+            );
+        } else {
+            warnings.push(format!(
+                "{} target file(s) already exist. Re-plan with force=true to back them up and replace them.",
+                conflicts.len()
+            ));
+        }
+
+        Ok(ImportPlan {
+            archive: archive_path.to_path_buf(),
+            archive_session_index: session_index,
+            target_agent: AgentId::Pi,
+            target_root,
+            source_session_id: session_id,
+            title: canonical.session.title,
+            method: "L0-native-restore".into(),
+            cwd,
+            operations,
+            conflicts,
+            force,
+            can_apply,
+            warnings,
+        })
+    }
+
+    pub fn apply_pi_import(&self, plan: &ImportPlan) -> Result<ImportReceipt, EngineError> {
+        self.apply_native_import(plan, AgentId::Pi)
+    }
+
+    fn apply_native_import(
+        &self,
+        plan: &ImportPlan,
+        expected_agent: AgentId,
+    ) -> Result<ImportReceipt, EngineError> {
+        let adapter: &dyn AgentAdapter = match expected_agent {
+            AgentId::ClaudeCode => &ClaudeAdapter,
+            AgentId::Pi => &PiAdapter,
+            other => {
+                return Err(EngineError::Unsupported(format!(
+                    "L0 native import is only implemented for Claude Code and Pi, not {other}."
+                )));
+            }
+        };
+        if plan.target_agent != expected_agent {
             return Err(EngineError::Unsupported(format!(
-                "L0 native import is only implemented for Claude Code, not {}.",
-                plan.target_agent
+                "The import plan targets {}, not {}.",
+                plan.target_agent, expected_agent
             )));
         }
         if !plan.can_apply {
@@ -625,14 +794,14 @@ impl Engine {
         }
 
         let profile = SourceProfile {
-            agent: AgentId::ClaudeCode,
+            agent: expected_agent,
             root: plan.target_root.clone(),
             store_kind: StoreKind::JsonlTree,
-            label: "Claude Code".into(),
+            label: if expected_agent == AgentId::Pi { "Pi" } else { "Claude Code" }.into(),
             readable: true,
             writable: true,
         };
-        let verified = ClaudeAdapter
+        let verified = adapter
             .capture(&profile, &plan.source_session_id)
             .map(|capture| capture.canonical.session.native_id == plan.source_session_id);
         let verified = match verified {
@@ -657,7 +826,7 @@ impl Engine {
             .unwrap_or_else(|| plan.operations[0].target_path.clone());
 
         Ok(ImportReceipt {
-            target_agent: AgentId::ClaudeCode,
+            target_agent: expected_agent,
             target_root: plan.target_root.clone(),
             session_id: plan.source_session_id.clone(),
             target_path: main_target,
@@ -772,6 +941,28 @@ fn claude_target_root(ctx: &DiscoveryContext) -> PathBuf {
                 .map(PathBuf::from)
         })
         .unwrap_or_else(|| ctx.home_dir.join(".claude"))
+}
+
+/// Join an archive-relative path under `root`, rejecting anything that could
+/// escape it (`..`, absolute paths, drive prefixes).
+fn join_under_root(root: &Path, relative: &str) -> Result<PathBuf, EngineError> {
+    let mut target = root.to_path_buf();
+    for component in Path::new(relative).components() {
+        match component {
+            std::path::Component::Normal(name) => target.push(name),
+            _ => {
+                return Err(EngineError::InvalidArchive(format!(
+                    "Native path {relative:?} must stay under the target root."
+                )))
+            }
+        }
+    }
+    if target == root {
+        return Err(EngineError::InvalidArchive(
+            "Native path resolves to the target root itself.".into(),
+        ));
+    }
+    Ok(target)
 }
 
 #[cfg(test)]
@@ -1005,5 +1196,89 @@ mod tests {
         assert!(forced_receipt.verified);
         assert_eq!(forced_receipt.backups.len(), 2);
         assert!(forced_receipt.backups.iter().all(|path| path.exists()));
+    }
+
+    fn write_pi_fixture(root: &Path, directory_name: &str, session_file: &str, cwd: &str) -> PathBuf {
+        let directory = root.join(directory_name);
+        fs::create_dir_all(&directory).unwrap();
+        let lines = [
+            json!({"type":"session","version":3,"id":"pi-1","timestamp":"2026-12-20T10:00:00Z","cwd":cwd}),
+            json!({"type":"message","id":"e1","parentId":null,"timestamp":"2026-12-20T10:00:01Z","message":{"role":"user","content":[{"type":"text","text":"迁移发布脚本"}]}}),
+            json!({"type":"message","id":"e2","parentId":"e1","timestamp":"2026-12-20T10:00:02Z","message":{"role":"assistant","model":"gpt-5","content":[{"type":"text","text":"我会先读脚本。"}]}}),
+        ];
+        let body = lines
+            .iter()
+            .map(|line| serde_json::to_string(line).unwrap())
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        let path = directory.join(session_file);
+        fs::write(&path, body).unwrap();
+        path
+    }
+
+    #[test]
+    fn pi_l0_restore_round_trip() {
+        let dir = tempdir().unwrap();
+        let source_root = dir.path().join("source-pi");
+        let target_root = dir.path().join("target-pi");
+        let cwd = "C:\\work\\pi-demo";
+        write_pi_fixture(
+            &source_root,
+            "--C--work-pi-demo--",
+            "2026-12-20T10-00-00-000Z_pi-1.jsonl",
+            cwd,
+        );
+        let mut source_ctx = DiscoveryContext::for_home(dir.path().to_path_buf());
+        source_ctx.overrides.pi = Some(source_root);
+        let mut target_ctx = DiscoveryContext::for_home(dir.path().to_path_buf());
+        target_ctx.overrides.pi = Some(target_root.clone());
+        let engine = Engine::new();
+
+        let scan = engine.scan_agent(&source_ctx, AgentId::Pi);
+        assert_eq!(scan.sessions.len(), 1, "{:?}", scan.diagnostics);
+
+        let pack = dir.path().join("pi.relaypack");
+        let export = engine
+            .export_session(&source_ctx, AgentId::Pi, "pi-1", &pack)
+            .unwrap();
+        assert_eq!(export.title, "迁移发布脚本");
+
+        let plan = engine.plan_pi_import(&pack, &target_ctx, false).unwrap();
+        assert!(plan.can_apply);
+        assert_eq!(plan.operations.len(), 1);
+        assert_eq!(plan.source_session_id, "pi-1");
+        assert_eq!(plan.cwd, cwd);
+        assert!(plan.operations[0]
+            .target_path
+            .starts_with(&target_root));
+        assert!(plan.operations[0]
+            .target_path
+            .to_string_lossy()
+            .contains("--C--work-pi-demo--"));
+
+        let receipt = engine.apply_pi_import(&plan).unwrap();
+        assert!(receipt.verified);
+        assert_eq!(receipt.files_written, 1);
+        assert!(receipt.target_path.exists());
+
+        let target_capture = engine
+            .capture(&target_ctx, AgentId::Pi, "pi-1")
+            .unwrap();
+        assert_eq!(target_capture.summary.title, "迁移发布脚本");
+
+        // A second restore must be refused without force and back up with force.
+        let conflict = engine.plan_pi_import(&pack, &target_ctx, false).unwrap();
+        assert!(!conflict.can_apply);
+        assert_eq!(conflict.conflicts.len(), 1);
+        assert!(conflict.operations[0].backup_path.is_none());
+
+        let forced = engine.plan_pi_import(&pack, &target_ctx, true).unwrap();
+        assert!(forced.can_apply);
+        assert!(forced.operations[0].backup_path.is_some());
+        let forced_receipt = engine.apply_pi_import(&forced).unwrap();
+        assert!(forced_receipt.verified);
+        assert_eq!(forced_receipt.backups.len(), 1);
+        assert!(forced_receipt.backups[0].exists());
     }
 }

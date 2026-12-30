@@ -17,7 +17,7 @@ use walkdir::WalkDir;
 
 pub struct PiAdapter;
 
-fn resolve_root(ctx: &DiscoveryContext) -> PathBuf {
+pub fn resolve_root(ctx: &DiscoveryContext) -> PathBuf {
     ctx.overrides
         .pi
         .clone()
@@ -27,6 +27,35 @@ fn resolve_root(ctx: &DiscoveryContext) -> PathBuf {
                 .map(PathBuf::from)
         })
         .unwrap_or_else(|| ctx.home_dir.join(".pi").join("agent").join("sessions"))
+}
+
+/// Find another session file under `root` whose name carries `session_id`,
+/// excluding `expected` (the planned restore target). Restore itself is not
+/// blocked, but a second file with the same id makes Pi list it twice.
+pub fn duplicate_session_file(
+    root: &Path,
+    session_id: &str,
+    expected: &Path,
+) -> Option<PathBuf> {
+    if !root.is_dir() {
+        return None;
+    }
+    let suffix = format!("_{session_id}");
+    WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_file())
+        .map(|entry| entry.into_path())
+        .filter(|path| {
+            path.extension().and_then(|ext| ext.to_str()) == Some("jsonl")
+                && path != expected
+                && path
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .is_some_and(|stem| stem == session_id || stem.ends_with(&suffix))
+        })
+        .next()
 }
 
 fn session_files(root: &Path) -> Vec<PathBuf> {
