@@ -1,6 +1,6 @@
 # SessionRelay
 
-把 Claude Code、VS Code Copilot Agent Host、DeepSeek Harness、Pi 里攒了几个月的 AI 对话，完整搬到下一台电脑，或者交接给下一个 Agent。
+把 Claude Code、VS Code Copilot Agent Host、DeepSeek Harness、Pi、Codex 里攒了几个月的 AI 对话，完整搬到下一台电脑，或者交接给下一个 Agent。
 
 ![SessionRelay 概览：本机发现的全部会话](docs/screenshots/tauri-live-dashboard-after-export.png)
 
@@ -20,6 +20,7 @@ SessionRelay 只做三件事，每件都做扎实：
 - **Claude Code**：扫描、导出、L0 原生回导（计划 → 冲突检查 → 备份 → 写入 → 验证）。
 - **DeepSeek Harness**：v4 会话只读解析与导出，含图像附件。
 - **Pi**：扫描、导出、L0 原生回导（按归档内的原路径写回会话根目录；CLI 与桌面端导入页均可用）。
+- **Codex**：扫描、导出（`sessions/` 与 `archived_sessions/` 的 rollout JSONL 及 `.zst` 透明解码，含被运行中 Codex 锁定的活动文件）；L0 回导未接入。
 - **上下文交接（handoff）**：从任意真实会话生成可编辑的 Markdown 交接文档，粘进新会话接着聊——不伪造工具调用，不假装是原会话。
 
 桌面端（Tauri 2）和 CLI 共用同一套 Rust 引擎。不想编译的话，直接用浏览器打开 [ui-demo/SessionRelay-UI-Demo.html](ui-demo/SessionRelay-UI-Demo.html) 就能点完整交互流程（单文件、离线、演示数据）。
@@ -36,7 +37,8 @@ SessionRelay 只做三件事，每件都做扎实：
 | VS Code Agent Host | ✓ | ✓（项目级） | ✓（项目级，需关闭 VS Code） |
 | DeepSeek Harness | ✓（v4） | ✓ | 未接入，走桥接方案 |
 | Pi | ✓ | ✓ | ✓（L0） |
-| Codex / Hermes / WorkBuddy / ZCode | 规划中 | 规划中 | 未开始 |
+| Codex | ✓（jsonl / zstd） | ✓ | 未接入（L0 计划中） |
+| Hermes / WorkBuddy / ZCode | 规划中 | 规划中 | 未开始 |
 
 「导出」指生成无损归档；「写回」指目标 Agent 认识这个会话、能打开继续用。两者不是一回事，表里分开列。
 
@@ -112,7 +114,7 @@ Agent Host 导入默认就是预演：有冲突（相同会话身份、主键冲
 ## 路线
 
 1. Agent Host 在已登录隔离 profile 中验证「打开会话继续对话」
-2. Codex 读取器，随后评估其写回
+2. Codex L0 回导（读取器与导出已接入）
 3. 敏感信息扫描、脱敏、age 加密
 4. 超大会话的流式 IO
 

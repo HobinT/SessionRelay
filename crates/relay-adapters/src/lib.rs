@@ -1,4 +1,5 @@
 pub mod claude;
+pub mod codex;
 pub mod dsh;
 pub mod pi;
 mod util;
@@ -54,6 +55,7 @@ pub trait AgentAdapter: Send + Sync {
 pub fn built_in_adapters() -> Vec<Box<dyn AgentAdapter>> {
     vec![
         Box::new(claude::ClaudeAdapter),
+        Box::new(codex::CodexAdapter),
         Box::new(dsh::DshAdapter),
         Box::new(pi::PiAdapter),
     ]

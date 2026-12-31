@@ -313,8 +313,13 @@ fn import_pack_info(path: &Path) -> Result<ImportPackInfo, String> {
         .map(|session| ("claude", session))
         .or_else(|| find_main(AgentId::Pi).map(|session| ("pi", session)))
         .ok_or_else(|| {
-            "已识别为会话包，但其中没有可恢复的 Claude Code 或 Pi 转录；当前桌面版仅支持 Claude Code / Pi 单会话 L0 导入。"
-                .to_string()
+            if find_main(AgentId::Codex).is_some() {
+                "已识别为 Codex 会话包：Codex 目前支持扫描与导出，L0 导入将在后续版本接入。"
+                    .to_string()
+            } else {
+                "已识别为会话包，但其中没有可恢复的 Claude Code 或 Pi 转录；当前桌面版仅支持 Claude Code / Pi 单会话 L0 导入。"
+                    .to_string()
+            }
         })?;
     Ok(ImportPackInfo {
         path: path.to_string_lossy().to_string(),
