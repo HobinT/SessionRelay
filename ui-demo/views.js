@@ -553,6 +553,7 @@ function renderSession(id) {
   if (!s) {
     return `<section class="view"><div class="empty-state"><span class="empty-icon">${icon('alert')}</span><h3>会话不存在</h3><p>这个会话已被移除。请返回会话列表重新选择。</p><button class="btn btn-secondary btn-sm" type="button" data-nav="sessions">返回会话</button></div></section>`;
   }
+  if (s.virtual) return renderAgentHostSession(s);
   if (s.loading) {
     return `<section class="view"><div class="empty-state"><span class="empty-icon"><span class="spinner"></span></span><h3>正在读取会话正文…</h3><p>只读打开本机转录；不会修改源会话。</p></div></section>`;
   }
@@ -638,6 +639,68 @@ function renderSession(id) {
               <button class="icon-btn-sm" type="button" data-copy-path="${s.id}" title="复制路径" aria-label="复制原始文件路径">${icon('copy')}</button>
             </div>
             <div class="info-footnote">按只读方式打开；不会覆盖源文件。</div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </section>`;
+}
+
+function renderAgentHostSession(s) {
+  const ref = s.raw || {};
+  const kindLabel = ref.is_default ? '默认 chat' : ref.kind === 'peer' ? 'Peer chat' : (ref.kind || 'chat');
+  return `
+  <section class="view">
+    <div class="session-top">
+      <div>
+        <button class="back-btn" type="button" data-nav="sessions">${icon('arrow-left')}会话</button>
+        <h1 class="session-title-main">${esc(s.title)}</h1>
+        <div class="detail-meta">
+          ${sourceBadge('vscode')}
+          <span>更新于 ${esc(s.updated)}</span>
+          <span class="sep"></span>
+          <span class="mono">${esc(s.workspace)}</span>
+        </div>
+      </div>
+      <div class="page-actions">
+        <button class="btn btn-secondary" type="button" data-agent-host-jump="${esc(ref.project || '')}">${icon('layers')}在 Agent Host 中查看</button>
+      </div>
+    </div>
+
+    <div class="banner">${icon('search')}<div><strong>这条来自 VS Code Agent Host。</strong> 对话正文由 VS Code 自己持有；这里提供可检索的索引与所属位置。导出或迁移请前往「导出包 → Agent Host」，按项目导出包含全部可见会话与 chat 的项目包。</div></div>
+
+    <div class="detail-grid">
+      <section class="card transcript-card">
+        <div class="card-head"><div class="card-title">会话树位置</div><span class="pill plain">只读</span></div>
+        <div class="card-body">
+          <div class="kv"><span class="kv-label">项目</span><span class="kv-value mono">${esc(ref.project_title || ref.project || '')}</span></div>
+          <div class="kv"><span class="kv-label">Session</span><span class="kv-value mono">${esc(ref.session_uri || '')}</span></div>
+          <div class="kv"><span class="kv-label">Chat</span><span class="kv-value mono">${esc(ref.chat_uri || '')}</span></div>
+          <div class="kv"><span class="kv-label">类型</span><span class="kv-value">${esc(kindLabel)}</span></div>
+          ${ref.provider_session_id ? `<div class="kv"><span class="kv-label">SDK 会话</span><span class="kv-value mono">${esc(ref.provider_session_id)}</span></div>` : ''}
+        </div>
+      </section>
+
+      <aside class="detail-rail">
+        <section class="card info-card">
+          <div class="card-head"><div class="card-title">会话信息</div></div>
+          <div class="card-body">
+            <div class="kv"><span class="kv-label">来源</span><span class="kv-value">${sourceBadge('vscode')}</span></div>
+            <div class="kv"><span class="kv-label">Provider</span><span class="kv-value">${esc(ref.provider || 'agent')}</span></div>
+            <div class="kv"><span class="kv-label">工作目录</span><span class="kv-value mono">${esc(s.workspace)}</span></div>
+            <div class="kv"><span class="kv-label">更新时间</span><span class="kv-value">${esc(s.updated)}</span></div>
+          </div>
+        </section>
+
+        <section class="card info-card safety-card">
+          <div class="card-head"><div class="card-title">可迁移性</div></div>
+          <div class="card-body">
+            <div class="perm-list">
+              <div class="perm-row"><span class="perm-name">按项目导出</span><span class="pill ok">可用</span></div>
+              <div class="perm-row"><span class="perm-name">单会话导出</span><span class="pill plain">暂不支持</span></div>
+              <div class="perm-row"><span class="perm-name">交接给其他 Agent</span><span class="pill plain">暂不支持</span></div>
+            </div>
+            <div class="info-footnote">导出项目包会包含该项目全部可见会话与 chat；导入侧在「导入」页选择 .agent-host.relaypack。</div>
           </div>
         </section>
       </aside>

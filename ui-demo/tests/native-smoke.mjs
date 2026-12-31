@@ -608,17 +608,33 @@ try {
   await send('Page.navigate', { url });
   await waitFor("document.querySelector('.app-body') !== null", 'app boot');
   await waitFor("document.querySelector('.brand-text em')?.textContent === 'local'", 'live bridge boot');
-  await sleep(300);
+  await waitFor("state.agentHost.rowsSyncedAt !== null", 'agent host chats merged into the library');
+  await sleep(150);
 
-  check((await evaluate("document.querySelectorAll('.recent-row').length")) === 3, 'live scan replaces demo sessions');
-  check((await evaluate("document.querySelector('[data-count=\"sessions\"]')?.textContent")) === '3', 'live session count updates nav');
+  check((await evaluate("document.querySelectorAll('.recent-row').length")) === 4, 'live scan replaces demo sessions');
+  check((await evaluate("document.querySelector('[data-count=\"sessions\"]')?.textContent")) === '5', 'live session count includes Agent Host chats');
   check((await evaluate("document.querySelector('.stat-card .stat-value')?.textContent")) === '3', 'profile count comes from backend');
   check((await evaluate("document.querySelector('[data-source-jump=\"codex\"] .rail-src-note')?.textContent")) === '适配器暂未接入', 'unsupported source is marked unavailable');
+  check((await evaluate("document.querySelector('[data-source-jump=\"vscode\"] .rail-src-count')?.textContent")) === '2', 'VS Code source counts Agent Host chats');
 
   await click('.nav-item[data-nav="sessions"]');
   await waitFor("location.hash === '#/sessions'", 'navigate to sessions');
   await sleep(250);
-  check((await evaluate("document.querySelectorAll('.session-row').length")) === 3, 'live library shows three sessions');
+  check((await evaluate("document.querySelectorAll('.session-row').length")) === 5, 'live library merges Agent Host chats');
+
+  await click('[data-filter-source="vscode"]');
+  await sleep(150);
+  check((await evaluate("document.querySelectorAll('.session-row').length")) === 2, 'VS Code filter shows the Agent Host chats');
+  check((await evaluate("document.querySelector('.session-title')?.textContent")) === '默认对话', 'Agent Host chat titles render in the library');
+  await click('[data-open-session]');
+  await waitFor("location.hash.startsWith('#/session/')", 'open an Agent Host chat');
+  await waitFor("document.querySelector('.banner')?.textContent.includes('Agent Host')", 'virtual session explains project-level export');
+  await click('[data-agent-host-jump]');
+  await waitFor("location.hash === '#/agent-host'", 'jump from a chat to the Agent Host view');
+  await waitFor("document.querySelector('.agent-host-tree') !== null", 'the project tree auto-expands for the chat');
+  await click('.nav-item[data-nav="sessions"]');
+  await waitFor("location.hash === '#/sessions'", 'back to the session library');
+  await sleep(150);
 
   await click('[data-filter-source="dsh"]');
   await sleep(150);

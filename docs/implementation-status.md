@@ -161,6 +161,7 @@ sessionrelay --pi-home D:\fixtures\pi-target import `
 - **导入页**：原生文件选择器选择 `.relaypack`，自动识别 Claude Code 会话包与 Agent Host 项目包；Claude Code L0 支持预演、冲突检查、备份覆盖、确认写入和写入后验证；Agent Host 项目包用原生文件夹选择器选择目标项目，预演通过并确认后写入（写入前检测 VS Code 进程）。
 - Codex 会话包在选择后会被明确识别，并提示当前仅支持扫描与导出、L0 导入将在后续版本接入。
 - **导出包页的 Agent Host 项目入口**：项目列表、按需展开的 session → default/peer chat 树、导出项目包；项目包导入统一在导入页完成。
+- **会话页的 VS Code 来源**：live 扫描完成后自动读取 Agent Host 项目与 tree，把可见、未归档且非 external 的 chat 以 VS Code 来源的只读行并入会话列表（可搜索、可按来源筛选、计入总数与侧栏计数）；详情页展示项目 / session / chat 位置与可迁移性说明，并提供一键跳转到「导出包 → Agent Host」并自动展开所属项目。这类行是只读索引，不支持单会话导出与交接（会提示改走项目级导出）。
 
 尚未接入桌面端：
 
@@ -178,7 +179,7 @@ sessionrelay --pi-home D:\fixtures\pi-target import `
 - Rust：`cargo test --workspace`，36 个测试通过；覆盖 AgentId（含稳定 serde 名称与旧 hyphen 别名）、IR、归档往返与冲突、Claude/Pi/Codex/DSH 解析、引擎扫描/导出/交接/L0 回导（Claude 与 Pi 各一条往返：计划、冲突拒绝、force 备份、回读验证）、Agent Host 项目/session/peer-chat 发现与项目导出（中央库过滤、session/chat 数据目录关联、Claude 转录、缓存和包校验），以及 Agent Host 导入（只读预演、路径映射、Claude 转录顶层 cwd 改写、catalog/metadata/acknowledged 哈希、缓存键重建、session.db 改写与备份、导入后校验、冲突拒绝与目标不存在拒绝）。DSH 覆盖多帧 zstd、当前代际选择、标题/消息/工具/附件捕获、空会话、历史格式诊断和截断尾帧恢复。Codex 覆盖 rollout 摘要、消息/工具/附件映射、`.zst` 与截断尾容错、非 rollout 文件忽略、以及 `session_meta.session_id` 复用时按文件名区分会话。
 - 浏览器交互：30 项断言通过，覆盖会话、导出、交接、导入演示、Agent Host 项目/会话树演示与主题。
 - 自适应布局：72 项断言通过；覆盖 9 个路由（含 Agent Host）在 1440、1280、1180、1024、900、760 宽度下无横向溢出、导出弹窗在 1024/760 下不裁切，以及 1280 宽度下超长中文会话标题的省略与“不得压住来源徽章/时间”回归检查。
-- Tauri live 模式前端：47 项 mock IPC 断言通过，覆盖实时扫描映射、DSH 来源筛选与映射、按需加载、真实归档结构的预检、CLI 回退说明、Claude Code / Pi 导入包的自动识别、预演与写入命令分发、Agent Host 项目/树/导出/导入预演与确认、以及窗口控制。
+- Tauri live 模式前端：50 项 mock IPC 断言通过，覆盖实时扫描映射、DSH 来源筛选与映射、Agent Host chat 并入会话页（数量、来源筛选、详情与跳转）、按需加载、真实归档结构的预检、CLI 回退说明、Claude Code / Pi 导入包的自动识别、预演与写入命令分发、Agent Host 项目/树/导出/导入预演与确认、以及窗口控制。
 - 实际 Tauri 2 窗口（WebView2 远程调试 + 合成 Agent Host 夹具）Agent Host 链路通过：源 profile 读取项目与默认/peer chat 树、从桌面导出项目包并由 CLI `agent-host verify` 校验；空目标 profile 的桌面预演返回 ready；随后 CLI 将同一包写入隔离目标（使用 `--allow-running`，因为本次验证不能关闭本机 VS Code），桌面刷新后在目标项目路径下显示同一会话与默认/peer chat 树，`agentSessionData` 文件也已落盘。验证过程中没有修改本机真实 VS Code 数据。
 - **真实项目隔离 VS Code 1.151.1 profile 验证通过**：只读导出真实项目（含 external 范围 8 个 session、12 个可见 chat / 18 个全部 chat、16 个 session.db、87 个 Claude 转录/子代理文件），导入到新初始化的完整 schema 隔离 profile；预演、写入和校验通过。打开 Agents 窗口后，5 个导入的 internal session 及其 peer chat 显示在目标项目路径下，external session 按目标默认 `showExternalSessions` 设置隐藏但数据已导入。第一次验证发现 Claude-backed internal session 的 workspace 回到源路径（原因是 JSONL 顶层 `cwd` 未映射），修复后重新导入第二个隔离 target profile 复验，全部导入 session 保持在目标路径下。目标 profile 未登录模型，未验证继续对话。
 - 实际 Tauri 2 窗口（WebView2 远程调试 + 合成夹具）验证通过：扫描 2 个夹具、会话详情、导出文件写入并从界面返回真实路径、导出包由 CLI 再次校验通过。

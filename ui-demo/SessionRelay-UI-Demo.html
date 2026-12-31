@@ -2545,6 +2545,7 @@ function renderSession(id) {
   if (!s) {
     return `<section class="view"><div class="empty-state"><span class="empty-icon">${icon('alert')}</span><h3>会话不存在</h3><p>这个会话已被移除。请返回会话列表重新选择。</p><button class="btn btn-secondary btn-sm" type="button" data-nav="sessions">返回会话</button></div></section>`;
   }
+  if (s.virtual) return renderAgentHostSession(s);
   if (s.loading) {
     return `<section class="view"><div class="empty-state"><span class="empty-icon"><span class="spinner"></span></span><h3>正在读取会话正文…</h3><p>只读打开本机转录；不会修改源会话。</p></div></section>`;
   }
@@ -2630,6 +2631,68 @@ function renderSession(id) {
               <button class="icon-btn-sm" type="button" data-copy-path="${s.id}" title="复制路径" aria-label="复制原始文件路径">${icon('copy')}</button>
             </div>
             <div class="info-footnote">按只读方式打开；不会覆盖源文件。</div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </section>`;
+}
+
+function renderAgentHostSession(s) {
+  const ref = s.raw || {};
+  const kindLabel = ref.is_default ? '默认 chat' : ref.kind === 'peer' ? 'Peer chat' : (ref.kind || 'chat');
+  return `
+  <section class="view">
+    <div class="session-top">
+      <div>
+        <button class="back-btn" type="button" data-nav="sessions">${icon('arrow-left')}会话</button>
+        <h1 class="session-title-main">${esc(s.title)}</h1>
+        <div class="detail-meta">
+          ${sourceBadge('vscode')}
+          <span>更新于 ${esc(s.updated)}</span>
+          <span class="sep"></span>
+          <span class="mono">${esc(s.workspace)}</span>
+        </div>
+      </div>
+      <div class="page-actions">
+        <button class="btn btn-secondary" type="button" data-agent-host-jump="${esc(ref.project || '')}">${icon('layers')}在 Agent Host 中查看</button>
+      </div>
+    </div>
+
+    <div class="banner">${icon('search')}<div><strong>这条来自 VS Code Agent Host。</strong> 对话正文由 VS Code 自己持有；这里提供可检索的索引与所属位置。导出或迁移请前往「导出包 → Agent Host」，按项目导出包含全部可见会话与 chat 的项目包。</div></div>
+
+    <div class="detail-grid">
+      <section class="card transcript-card">
+        <div class="card-head"><div class="card-title">会话树位置</div><span class="pill plain">只读</span></div>
+        <div class="card-body">
+          <div class="kv"><span class="kv-label">项目</span><span class="kv-value mono">${esc(ref.project_title || ref.project || '')}</span></div>
+          <div class="kv"><span class="kv-label">Session</span><span class="kv-value mono">${esc(ref.session_uri || '')}</span></div>
+          <div class="kv"><span class="kv-label">Chat</span><span class="kv-value mono">${esc(ref.chat_uri || '')}</span></div>
+          <div class="kv"><span class="kv-label">类型</span><span class="kv-value">${esc(kindLabel)}</span></div>
+          ${ref.provider_session_id ? `<div class="kv"><span class="kv-label">SDK 会话</span><span class="kv-value mono">${esc(ref.provider_session_id)}</span></div>` : ''}
+        </div>
+      </section>
+
+      <aside class="detail-rail">
+        <section class="card info-card">
+          <div class="card-head"><div class="card-title">会话信息</div></div>
+          <div class="card-body">
+            <div class="kv"><span class="kv-label">来源</span><span class="kv-value">${sourceBadge('vscode')}</span></div>
+            <div class="kv"><span class="kv-label">Provider</span><span class="kv-value">${esc(ref.provider || 'agent')}</span></div>
+            <div class="kv"><span class="kv-label">工作目录</span><span class="kv-value mono">${esc(s.workspace)}</span></div>
+            <div class="kv"><span class="kv-label">更新时间</span><span class="kv-value">${esc(s.updated)}</span></div>
+          </div>
+        </section>
+
+        <section class="card info-card safety-card">
+          <div class="card-head"><div class="card-title">可迁移性</div></div>
+          <div class="card-body">
+            <div class="perm-list">
+              <div class="perm-row"><span class="perm-name">按项目导出</span><span class="pill ok">可用</span></div>
+              <div class="perm-row"><span class="perm-name">单会话导出</span><span class="pill plain">暂不支持</span></div>
+              <div class="perm-row"><span class="perm-name">交接给其他 Agent</span><span class="pill plain">暂不支持</span></div>
+            </div>
+            <div class="info-footnote">导出项目包会包含该项目全部可见会话与 chat；导入侧在「导入」页选择 .agent-host.relaypack。</div>
           </div>
         </section>
       </aside>
@@ -4429,6 +4492,15 @@ function renderHandoffModal() {
     if (note) note.textContent = 'v0.1 · 本地引擎已连接 · 未联网';
   }
 
+  function requestAgentHostSync(force) {
+    if (typeof window.syncAgentHostSessions !== 'function') return;
+    try {
+      Promise.resolve(window.syncAgentHostSessions(force)).catch(() => {});
+    } catch (error) {
+      /* 合并失败不影响扫描主流程 */
+    }
+  }
+
   function applyScan(payload) {
     const scan = payload && payload.scan ? payload.scan : payload;
     const supported = payload && Array.isArray(payload.supportedAgents) ? payload.supportedAgents : [];
@@ -4494,6 +4566,7 @@ function renderHandoffModal() {
       applyScan(payload);
       installWindowBehavior();
       bootstrapped = true;
+      requestAgentHostSync(false);
       return true;
     } catch (error) {
       state.nativeError = String(error);
@@ -4506,6 +4579,7 @@ function renderHandoffModal() {
     const payload = await invoke('native_scan');
     const result = applyScan(payload);
     installWindowBehavior();
+    requestAgentHostSync(true);
     return result;
   }
 
@@ -4705,6 +4779,8 @@ const state = {
     trees: {},
     treeLoading: {},
     treeErrors: {},
+    treePromises: {},
+    rowsSyncedAt: null,
     includeExternal: false,
     exportBusy: null,
     exportResult: null,
@@ -4792,7 +4868,16 @@ function closeOverlay(options) {
 function openExport(sessionIds, options) {
   const opts = options || {};
   let ids = (Array.isArray(sessionIds) ? sessionIds : [sessionIds]).filter((id) => getSession(id));
-  if (!ids.length && SESSIONS[0]) ids = [SESSIONS[0].id];
+  const hadVirtual = ids.some((id) => getSession(id).virtual);
+  ids = ids.filter((id) => !getSession(id).virtual);
+  if (hadVirtual) {
+    showToast('VS Code 会话请在「导出包 → Agent Host」按项目导出，暂不支持单会话导出。', 'warn');
+    if (!ids.length) return;
+  }
+  if (!ids.length) {
+    const fallback = SESSIONS.find((s) => !s.virtual);
+    if (fallback) ids = [fallback.id];
+  }
   if (!ids.length) {
     showToast('没有可导出的会话。', 'warn');
     return;
@@ -4828,6 +4913,10 @@ async function openHandoff(sessionId, targetId) {
   let session = getSession(sessionId) || SESSIONS[0];
   if (!session) {
     showToast('没有可交接的会话。', 'warn');
+    return;
+  }
+  if (session.virtual) {
+    showToast('VS Code 会话暂不支持直接交接；请在「导出包 → Agent Host」导出项目包后再迁移。', 'warn');
     return;
   }
   if (state.live && !session.loaded) {
@@ -4951,7 +5040,7 @@ async function handleRoute() {
 
   if (view === 'session' && state.live && sessionId) {
     const session = getSession(sessionId);
-    if (session && !session.loaded) {
+    if (session && !session.loaded && !session.virtual) {
       if (!session.loading) {
         session.loading = true;
         renderMain(false);
@@ -5334,6 +5423,7 @@ async function loadAgentHost(force) {
       ah.trees = {};
       ah.treeLoading = {};
       ah.treeErrors = {};
+      ah.treePromises = {};
     }
   } catch (error) {
     ah.error = String(error);
@@ -5344,21 +5434,166 @@ async function loadAgentHost(force) {
   }
 }
 
-async function loadAgentHostTree(project, key) {
+function loadAgentHostTree(project, key) {
   const ah = state.agentHost;
-  if (!state.live || ah.trees[key] || ah.treeLoading[key]) return;
-  if (!window.SessionRelayNative || typeof window.SessionRelayNative.agentHostTree !== 'function') return;
-  ah.treeLoading[key] = true;
-  ah.treeErrors[key] = null;
+  const treeKey = key || agentHostProjectKey(project);
+  if (!state.live || ah.trees[treeKey]) return Promise.resolve(ah.trees[treeKey]);
+  if (ah.treePromises[treeKey]) return ah.treePromises[treeKey];
+  if (!window.SessionRelayNative || typeof window.SessionRelayNative.agentHostTree !== 'function') return Promise.resolve(null);
+  ah.treeLoading[treeKey] = true;
+  ah.treeErrors[treeKey] = null;
   if (state.view === 'agent-host') renderMain(true);
-  try {
-    ah.trees[key] = await window.SessionRelayNative.agentHostTree(agentHostProjectSelector(project));
-  } catch (error) {
-    ah.treeErrors[key] = String(error);
-  } finally {
-    ah.treeLoading[key] = false;
-    if (state.view === 'agent-host') renderMain(true);
+  const promise = window.SessionRelayNative.agentHostTree(agentHostProjectSelector(project))
+    .then((tree) => {
+      ah.trees[treeKey] = tree;
+      return tree;
+    })
+    .catch((error) => {
+      ah.treeErrors[treeKey] = String(error);
+      return null;
+    })
+    .finally(() => {
+      ah.treeLoading[treeKey] = false;
+      delete ah.treePromises[treeKey];
+      if (state.view === 'agent-host') renderMain(true);
+    });
+  ah.treePromises[treeKey] = promise;
+  return promise;
+}
+
+/* --------------------------------------------------------------------------
+   VS Code（Agent Host）会话并入「会话」页：把每个项目可见、未归档的 chat
+   合成 source:'vscode' 的只读行（virtual）。正文仍由 VS Code 持有，导出与
+   迁移走「导出包 → Agent Host」，因此这类行不参与单会话导出/交接。
+   -------------------------------------------------------------------------- */
+
+function vscodeWorkspaceLabel(value) {
+  let text = String(value || '');
+  if (/^file:\/\//i.test(text)) {
+    try {
+      text = decodeURIComponent(text.replace(/^file:\/\/\/?/i, ''));
+    } catch (error) {
+      text = text.replace(/^file:\/\/\/?/i, '');
+    }
+    text = text.replace(/\|/, ':').replace(/\//g, '\\');
   }
+  return text;
+}
+
+function buildAgentHostSessionRow(project, session, chat) {
+  const directories = Array.isArray(chat.working_directories) ? chat.working_directories : [];
+  const workspace = vscodeWorkspaceLabel(project.project_path || project.project_uri || directories[0] || '') || '（未记录工作目录）';
+  const title = chat.title || session.title || '（未命名 chat）';
+  const slug = String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'session';
+  const parsed = new Date(session.modified_time || '');
+  return {
+    id: `vscode-copilot:${chat.uri}`,
+    agent: 'vscode-copilot',
+    nativeId: chat.uri,
+    source: 'vscode',
+    virtual: true,
+    slug,
+    title,
+    workspace,
+    updated: agentHostTimeLabel(session.modified_time) || '未知',
+    time: Number.isNaN(parsed.getTime()) ? null : parsed.toISOString(),
+    size_bytes: 0,
+    sizeMB: 0,
+    size: '未知',
+    turns: 0,
+    tools: 0,
+    branches: 1,
+    branch: 'main',
+    subagents: 0,
+    attachments: 0,
+    secrets: 0,
+    model: session.provider ? `${session.provider}（Agent Host）` : 'Agent Host',
+    surfaces: ['VS Code'],
+    path: state.agentHost.dbPath || chat.uri,
+    messages: [],
+    earlier: 0,
+    loaded: false,
+    loading: false,
+    loadError: null,
+    raw: {
+      project: agentHostProjectKey(project),
+      project_title: project.title || '',
+      session_uri: session.uri || '',
+      chat_uri: chat.uri,
+      provider: session.provider || '',
+      provider_session_id: chat.provider_session_id || null,
+      kind: chat.kind || null,
+      is_default: !!chat.is_default
+    }
+  };
+}
+
+function collectAgentHostSessionRows() {
+  const ah = state.agentHost;
+  const rows = [];
+  const seen = new Set();
+  for (const project of ah.projects) {
+    const tree = ah.trees[agentHostProjectKey(project)];
+    const sessions = tree && Array.isArray(tree.sessions) ? tree.sessions : [];
+    for (const session of sessions) {
+      // 外部会话是 Agent Host 自动发现的 Claude 兼容转录，Claude Code 来源里已有，避免重复。
+      if (!session || session.external) continue;
+      const chats = Array.isArray(session.chats) ? session.chats : [];
+      for (const chat of chats) {
+        if (!chat || !chat.uri || chat.visible === false || chat.archived) continue;
+        if (seen.has(chat.uri)) continue;
+        seen.add(chat.uri);
+        rows.push(buildAgentHostSessionRow(project, session, chat));
+      }
+    }
+  }
+  return rows;
+}
+
+function applyAgentHostRows() {
+  const rows = collectAgentHostSessionRows();
+  for (let i = SESSIONS.length - 1; i >= 0; i -= 1) {
+    if (SESSIONS[i].source === 'vscode') SESSIONS.splice(i, 1);
+  }
+  SESSIONS.push(...rows);
+  state.sessionTotal = SESSIONS.length;
+  const meta = SOURCES.vscode;
+  if (rows.length) {
+    meta.status = 'ok';
+    meta.statusLabel = '已连接';
+    meta.note = 'Agent Host 转录';
+  } else if (state.agentHost.loaded && !state.agentHost.error) {
+    meta.status = 'muted';
+    meta.statusLabel = '未发现';
+    meta.note = '无可见 Agent Host 会话';
+  }
+  meta.count = rows.length;
+  state.agentHost.rowsSyncedAt = new Date().toISOString();
+  if (state.view === 'sessions' || state.view === 'dashboard') renderMain(true);
+  else updateNav();
+}
+
+let agentHostRowsSync = null;
+
+function syncAgentHostSessions(force) {
+  if (!state.live || !window.SessionRelayNative) return Promise.resolve();
+  if (typeof window.SessionRelayNative.agentHostProjects !== 'function' || typeof window.SessionRelayNative.agentHostTree !== 'function') return Promise.resolve();
+  if (agentHostRowsSync) return agentHostRowsSync;
+  const run = (async () => {
+    try {
+      await loadAgentHost(!!force);
+      const ah = state.agentHost;
+      if (!ah.loaded) return;
+      await Promise.all(ah.projects.map((project) => loadAgentHostTree(project, agentHostProjectKey(project))));
+      applyAgentHostRows();
+    } catch (error) {
+      state.agentHost.error = state.agentHost.error || String(error);
+    } finally {
+      if (agentHostRowsSync === run) agentHostRowsSync = null;
+    }
+  })();
+  agentHostRowsSync = run;
+  return run;
 }
 
 function toggleAgentHostProject(index) {
@@ -5910,6 +6145,21 @@ function onClick(event) {
   const agentHostToggle = target.closest('[data-agent-host-project-toggle]');
   if (agentHostToggle) {
     toggleAgentHostProject(agentHostToggle.dataset.agentHostProjectToggle);
+    return;
+  }
+  const agentHostJump = target.closest('[data-agent-host-jump]');
+  if (agentHostJump) {
+    const wanted = agentHostJump.dataset.agentHostJump;
+    const project = state.agentHost.projects.find((item) => agentHostProjectKey(item) === wanted)
+      || state.agentHost.projects.find((item) => agentHostProjectSelector(item) === wanted);
+    if (project) {
+      const jumpKey = agentHostProjectKey(project);
+      state.agentHost.expanded.add(jumpKey);
+      navigate('agent-host');
+      loadAgentHostTree(project, jumpKey);
+    } else {
+      navigate('agent-host');
+    }
     return;
   }
   const agentHostExport = target.closest('[data-agent-host-export]');

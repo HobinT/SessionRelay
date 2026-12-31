@@ -46,6 +46,8 @@ const state = {
     trees: {},
     treeLoading: {},
     treeErrors: {},
+    treePromises: {},
+    rowsSyncedAt: null,
     includeExternal: false,
     exportBusy: null,
     exportResult: null,
@@ -133,7 +135,16 @@ function closeOverlay(options) {
 function openExport(sessionIds, options) {
   const opts = options || {};
   let ids = (Array.isArray(sessionIds) ? sessionIds : [sessionIds]).filter((id) => getSession(id));
-  if (!ids.length && SESSIONS[0]) ids = [SESSIONS[0].id];
+  const hadVirtual = ids.some((id) => getSession(id).virtual);
+  ids = ids.filter((id) => !getSession(id).virtual);
+  if (hadVirtual) {
+    showToast('VS Code 会话请在「导出包 → Agent Host」按项目导出，暂不支持单会话导出。', 'warn');
+    if (!ids.length) return;
+  }
+  if (!ids.length) {
+    const fallback = SESSIONS.find((s) => !s.virtual);
+    if (fallback) ids = [fallback.id];
+  }
   if (!ids.length) {
     showToast('没有可导出的会话。', 'warn');
     return;
@@ -169,6 +180,10 @@ async function openHandoff(sessionId, targetId) {
   let session = getSession(sessionId) || SESSIONS[0];
   if (!session) {
     showToast('没有可交接的会话。', 'warn');
+    return;
+  }
+  if (session.virtual) {
+    showToast('VS Code 会话暂不支持直接交接；请在「导出包 → Agent Host」导出项目包后再迁移。', 'warn');
     return;
   }
   if (state.live && !session.loaded) {
@@ -292,7 +307,7 @@ async function handleRoute() {
 
   if (view === 'session' && state.live && sessionId) {
     const session = getSession(sessionId);
-    if (session && !session.loaded) {
+    if (session && !session.loaded && !session.virtual) {
       if (!session.loading) {
         session.loading = true;
         renderMain(false);
@@ -675,6 +690,7 @@ async function loadAgentHost(force) {
       ah.trees = {};
       ah.treeLoading = {};
       ah.treeErrors = {};
+      ah.treePromises = {};
     }
   } catch (error) {
     ah.error = String(error);
@@ -685,21 +701,166 @@ async function loadAgentHost(force) {
   }
 }
 
-async function loadAgentHostTree(project, key) {
+function loadAgentHostTree(project, key) {
   const ah = state.agentHost;
-  if (!state.live || ah.trees[key] || ah.treeLoading[key]) return;
-  if (!window.SessionRelayNative || typeof window.SessionRelayNative.agentHostTree !== 'function') return;
-  ah.treeLoading[key] = true;
-  ah.treeErrors[key] = null;
+  const treeKey = key || agentHostProjectKey(project);
+  if (!state.live || ah.trees[treeKey]) return Promise.resolve(ah.trees[treeKey]);
+  if (ah.treePromises[treeKey]) return ah.treePromises[treeKey];
+  if (!window.SessionRelayNative || typeof window.SessionRelayNative.agentHostTree !== 'function') return Promise.resolve(null);
+  ah.treeLoading[treeKey] = true;
+  ah.treeErrors[treeKey] = null;
   if (state.view === 'agent-host') renderMain(true);
-  try {
-    ah.trees[key] = await window.SessionRelayNative.agentHostTree(agentHostProjectSelector(project));
-  } catch (error) {
-    ah.treeErrors[key] = String(error);
-  } finally {
-    ah.treeLoading[key] = false;
-    if (state.view === 'agent-host') renderMain(true);
+  const promise = window.SessionRelayNative.agentHostTree(agentHostProjectSelector(project))
+    .then((tree) => {
+      ah.trees[treeKey] = tree;
+      return tree;
+    })
+    .catch((error) => {
+      ah.treeErrors[treeKey] = String(error);
+      return null;
+    })
+    .finally(() => {
+      ah.treeLoading[treeKey] = false;
+      delete ah.treePromises[treeKey];
+      if (state.view === 'agent-host') renderMain(true);
+    });
+  ah.treePromises[treeKey] = promise;
+  return promise;
+}
+
+/* --------------------------------------------------------------------------
+   VS Code（Agent Host）会话并入「会话」页：把每个项目可见、未归档的 chat
+   合成 source:'vscode' 的只读行（virtual）。正文仍由 VS Code 持有，导出与
+   迁移走「导出包 → Agent Host」，因此这类行不参与单会话导出/交接。
+   -------------------------------------------------------------------------- */
+
+function vscodeWorkspaceLabel(value) {
+  let text = String(value || '');
+  if (/^file:\/\//i.test(text)) {
+    try {
+      text = decodeURIComponent(text.replace(/^file:\/\/\/?/i, ''));
+    } catch (error) {
+      text = text.replace(/^file:\/\/\/?/i, '');
+    }
+    text = text.replace(/\|/, ':').replace(/\//g, '\\');
   }
+  return text;
+}
+
+function buildAgentHostSessionRow(project, session, chat) {
+  const directories = Array.isArray(chat.working_directories) ? chat.working_directories : [];
+  const workspace = vscodeWorkspaceLabel(project.project_path || project.project_uri || directories[0] || '') || '（未记录工作目录）';
+  const title = chat.title || session.title || '（未命名 chat）';
+  const slug = String(title).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'session';
+  const parsed = new Date(session.modified_time || '');
+  return {
+    id: `vscode-copilot:${chat.uri}`,
+    agent: 'vscode-copilot',
+    nativeId: chat.uri,
+    source: 'vscode',
+    virtual: true,
+    slug,
+    title,
+    workspace,
+    updated: agentHostTimeLabel(session.modified_time) || '未知',
+    time: Number.isNaN(parsed.getTime()) ? null : parsed.toISOString(),
+    size_bytes: 0,
+    sizeMB: 0,
+    size: '未知',
+    turns: 0,
+    tools: 0,
+    branches: 1,
+    branch: 'main',
+    subagents: 0,
+    attachments: 0,
+    secrets: 0,
+    model: session.provider ? `${session.provider}（Agent Host）` : 'Agent Host',
+    surfaces: ['VS Code'],
+    path: state.agentHost.dbPath || chat.uri,
+    messages: [],
+    earlier: 0,
+    loaded: false,
+    loading: false,
+    loadError: null,
+    raw: {
+      project: agentHostProjectKey(project),
+      project_title: project.title || '',
+      session_uri: session.uri || '',
+      chat_uri: chat.uri,
+      provider: session.provider || '',
+      provider_session_id: chat.provider_session_id || null,
+      kind: chat.kind || null,
+      is_default: !!chat.is_default
+    }
+  };
+}
+
+function collectAgentHostSessionRows() {
+  const ah = state.agentHost;
+  const rows = [];
+  const seen = new Set();
+  for (const project of ah.projects) {
+    const tree = ah.trees[agentHostProjectKey(project)];
+    const sessions = tree && Array.isArray(tree.sessions) ? tree.sessions : [];
+    for (const session of sessions) {
+      // 外部会话是 Agent Host 自动发现的 Claude 兼容转录，Claude Code 来源里已有，避免重复。
+      if (!session || session.external) continue;
+      const chats = Array.isArray(session.chats) ? session.chats : [];
+      for (const chat of chats) {
+        if (!chat || !chat.uri || chat.visible === false || chat.archived) continue;
+        if (seen.has(chat.uri)) continue;
+        seen.add(chat.uri);
+        rows.push(buildAgentHostSessionRow(project, session, chat));
+      }
+    }
+  }
+  return rows;
+}
+
+function applyAgentHostRows() {
+  const rows = collectAgentHostSessionRows();
+  for (let i = SESSIONS.length - 1; i >= 0; i -= 1) {
+    if (SESSIONS[i].source === 'vscode') SESSIONS.splice(i, 1);
+  }
+  SESSIONS.push(...rows);
+  state.sessionTotal = SESSIONS.length;
+  const meta = SOURCES.vscode;
+  if (rows.length) {
+    meta.status = 'ok';
+    meta.statusLabel = '已连接';
+    meta.note = 'Agent Host 转录';
+  } else if (state.agentHost.loaded && !state.agentHost.error) {
+    meta.status = 'muted';
+    meta.statusLabel = '未发现';
+    meta.note = '无可见 Agent Host 会话';
+  }
+  meta.count = rows.length;
+  state.agentHost.rowsSyncedAt = new Date().toISOString();
+  if (state.view === 'sessions' || state.view === 'dashboard') renderMain(true);
+  else updateNav();
+}
+
+let agentHostRowsSync = null;
+
+function syncAgentHostSessions(force) {
+  if (!state.live || !window.SessionRelayNative) return Promise.resolve();
+  if (typeof window.SessionRelayNative.agentHostProjects !== 'function' || typeof window.SessionRelayNative.agentHostTree !== 'function') return Promise.resolve();
+  if (agentHostRowsSync) return agentHostRowsSync;
+  const run = (async () => {
+    try {
+      await loadAgentHost(!!force);
+      const ah = state.agentHost;
+      if (!ah.loaded) return;
+      await Promise.all(ah.projects.map((project) => loadAgentHostTree(project, agentHostProjectKey(project))));
+      applyAgentHostRows();
+    } catch (error) {
+      state.agentHost.error = state.agentHost.error || String(error);
+    } finally {
+      if (agentHostRowsSync === run) agentHostRowsSync = null;
+    }
+  })();
+  agentHostRowsSync = run;
+  return run;
 }
 
 function toggleAgentHostProject(index) {
@@ -1251,6 +1412,21 @@ function onClick(event) {
   const agentHostToggle = target.closest('[data-agent-host-project-toggle]');
   if (agentHostToggle) {
     toggleAgentHostProject(agentHostToggle.dataset.agentHostProjectToggle);
+    return;
+  }
+  const agentHostJump = target.closest('[data-agent-host-jump]');
+  if (agentHostJump) {
+    const wanted = agentHostJump.dataset.agentHostJump;
+    const project = state.agentHost.projects.find((item) => agentHostProjectKey(item) === wanted)
+      || state.agentHost.projects.find((item) => agentHostProjectSelector(item) === wanted);
+    if (project) {
+      const jumpKey = agentHostProjectKey(project);
+      state.agentHost.expanded.add(jumpKey);
+      navigate('agent-host');
+      loadAgentHostTree(project, jumpKey);
+    } else {
+      navigate('agent-host');
+    }
     return;
   }
   const agentHostExport = target.closest('[data-agent-host-export]');

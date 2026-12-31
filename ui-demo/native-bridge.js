@@ -190,6 +190,15 @@
     if (note) note.textContent = 'v0.1 · 本地引擎已连接 · 未联网';
   }
 
+  function requestAgentHostSync(force) {
+    if (typeof window.syncAgentHostSessions !== 'function') return;
+    try {
+      Promise.resolve(window.syncAgentHostSessions(force)).catch(() => {});
+    } catch (error) {
+      /* 合并失败不影响扫描主流程 */
+    }
+  }
+
   function applyScan(payload) {
     const scan = payload && payload.scan ? payload.scan : payload;
     const supported = payload && Array.isArray(payload.supportedAgents) ? payload.supportedAgents : [];
@@ -255,6 +264,7 @@
       applyScan(payload);
       installWindowBehavior();
       bootstrapped = true;
+      requestAgentHostSync(false);
       return true;
     } catch (error) {
       state.nativeError = String(error);
@@ -267,6 +277,7 @@
     const payload = await invoke('native_scan');
     const result = applyScan(payload);
     installWindowBehavior();
+    requestAgentHostSync(true);
     return result;
   }
 
